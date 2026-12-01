@@ -10,12 +10,12 @@
   ],
   "secrets": {},
   "releasePr": {
-    "workflow": "release.yml",
-    "base": "main"
+    "workflow": "shipyard-release.yml",
+    "base": "main",
+    "via": "router"
   },
   "releasePrep": {
-    "prepWorkflow": "prep.yml",
-    "releaseWorkflow": "release.yml"
+    "via": "router"
   },
   "chores": {
     "security-audit": {
