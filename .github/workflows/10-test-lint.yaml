@@ -7,10 +7,7 @@ on:
       - main
       - "v*"
   workflow_dispatch:
-  # A pull request to any branch but main runs it through 01-ci.yaml; one to main (a release PR) runs it here.
-  pull_request:
-    branches:
-      - main
+  # A pull request runs it through 01-ci.yaml.
   workflow_call:
 
 permissions:
