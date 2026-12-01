@@ -1,0 +1,52 @@
+# How Shipyard releases Tailpipe (https://github.com/turbot/shipyard-workflows). It is a Go CLI: merging the approved release
+# PR builds it, tags it with its files as the GitHub Release, then writes the Homebrew formula and the changelog page.
+kind: go-cli
+product: Tailpipe
+cadence: weekly
+
+# A cgo build: DuckDB is cross-compiled in this image, and the linux-arm64 binary links only on an arm machine.
+build:
+  cgo: true
+  image: ghcr.io/turbot/goreleaser-cross:gcc13-osxcross-20251006102018
+  runner: ubuntu-24.04-arm
+  platform: linux/arm64
+
+# The tap, the formula's name and the license are the defaults (turbot/homebrew-tap, tailpipe, the repo's own).
+homebrew:
+  desc: Open source SIEM for instant log insights, powered by DuckDB. Analyze millions of events in seconds, right from your terminal.
+  homepage: https://tailpipe.io/
+  versioned: true
+
+ask:
+  channel: "#tailpipe"
+
+announce:
+  page:
+    repo: turbot/tailpipe.io
+    path: content/changelog/tailpipe-v{version}.md
+    frontMatter:
+      title: "{title}"
+      publishedAt: "{date}"
+      permalink: tailpipe-cli-v{dashed}
+      tags: cli
+
+# The install test on four Linux distros, started with the release's tag once it is published.
+afterShip:
+  - 12-test-post-release-linux-distros.yaml
+
+notShipped:
+  - .claude/
+  - .cursor/
+  - .cursor.bak
+  - .github/
+  - tests/
+  - "**/*_test.go"
+  - .acceptance.goreleaser.yml
+  - .golangci.yml
+  - .gitignore
+  - .gitleaksignore
+  - .gitmodules
+  - README.md
+  - scripts/linux_container_info.sh
+  - scripts/prepare_*.sh
+  - scripts/smoke_test.sh
