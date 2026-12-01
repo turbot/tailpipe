@@ -1,3 +1,9 @@
+## [0.9.1] - 2026-12-01
+
+- `tailpipe collect` no longer logs an error for a temporary file that is already gone, and when a file really cannot be deleted the log now shows the delete's own error. (#707)
+- Ctrl+C now stops the `source`, `table`, `plugin` and `format` list and show commands at once, instead of waiting for a slow plugin. (#708)
+- Fixed `tailpipe collect` sometimes reporting fewer failed rows and errors than a collection had. (#711)
+
 ## [0.9.0] - 2026-11-24
 
 ### What's new
