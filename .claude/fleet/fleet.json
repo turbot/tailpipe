@@ -9,6 +9,19 @@
     "go"
   ],
   "secrets": {},
+  "merge": {
+    "personPaths": [
+      ".github/**",
+      ".claude/**",
+      "CLAUDE.md",
+      ".epics/*/epic.md",
+      ".epics/*/decisions.md",
+      ".epics/*/design/**",
+      ".goreleaser.yml",
+      "scripts/install.sh",
+      "internal/ociinstaller/**"
+    ]
+  },
   "releasePr": {
     "workflow": "shipyard-release.yml",
     "base": "main",
