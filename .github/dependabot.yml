@@ -1,0 +1,16 @@
+# Dependabot opens one daily PR into develop when a github.com/turbot/* Go module Tailpipe uses has a new
+# release. `allow` names only Turbot's own modules, so no version-update PR opens for a third-party module;
+# those stay with the fleet's periodic dependency updates.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: "github.com/turbot/*"
+    groups:
+      turbot-modules:
+        patterns:
+          - "github.com/turbot/*"
