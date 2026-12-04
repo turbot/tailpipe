@@ -303,7 +303,7 @@ func runPluginInstallCmd(cmd *cobra.Command, args []string) {
 		// a digest that is malformed (or given together with a version) is reported here,
 		// before the ref is taken apart: it would otherwise be read as a version constraint
 		if err := ref.Validate(); err != nil {
-			exitCode = pconstants.ExitCodeInsufficientOrWrongInputs
+			// (the report loop below sets the exit code for a skipped plugin)
 			reportChannel <- &pplugin.PluginInstallReport{
 				Plugin:         pluginName,
 				Skipped:        true,
