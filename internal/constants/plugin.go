@@ -16,6 +16,10 @@ const (
 
 	// BaseImageRef is the prefix for all tailpipe plugin images
 	BaseImageRef = "ghcr.io/turbot/tailpipe"
+
+	// InstallMessagePluginPinnedByDigest is the reason `plugin update` gives for leaving a plugin
+	// installed by its OCI digest as it is
+	InstallMessagePluginPinnedByDigest = "Pinned by digest"
 )
 
 // CorePluginRequiredVersionConstraint returns a version constraint for the required core plugin version

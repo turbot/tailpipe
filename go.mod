@@ -17,7 +17,7 @@ require (
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
 	github.com/turbot/go-kit v1.3.1
-	github.com/turbot/pipe-fittings/v2 v2.10.0
+	github.com/turbot/pipe-fittings/v2 v2.12.0
 	github.com/turbot/tailpipe-plugin-sdk v0.10.0
 	github.com/zclconf/go-cty v1.20.0
 	golang.org/x/exp v0.0.0-20261119141654-b15d094f3610
@@ -218,7 +218,7 @@ require (
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/tkrajina/go-reflector v0.5.8 // indirect
 	github.com/turbot/pipes-sdk-go v0.16.1 // indirect
-	github.com/turbot/terraform-components v0.0.0-20260326173411-f13124d16b98 // indirect
+	github.com/turbot/terraform-components v0.1.0 // indirect
 	github.com/ulikunitz/xz v0.5.17 // indirect
 	github.com/xlab/treeprint v1.2.0 // indirect
 	github.com/xo/terminfo v1.3.1 // indirect

@@ -300,10 +300,26 @@ func runPluginInstallCmd(cmd *cobra.Command, args []string) {
 		bar := createProgressBar(pluginName, progressBars)
 
 		ref := pociinstaller.NewImageRef(pluginName)
+		// a digest that is malformed (or given together with a version) is reported here,
+		// before the ref is taken apart: it would otherwise be read as a version constraint
+		if err := ref.Validate(); err != nil {
+			exitCode = pconstants.ExitCodeInsufficientOrWrongInputs
+			reportChannel <- &pplugin.PluginInstallReport{
+				Plugin:         pluginName,
+				Skipped:        true,
+				SkipReason:     err.Error(),
+				IsUpdateReport: false,
+			}
+			installWaitGroup.Done()
+			continue
+		}
 		org, name, constraint := ref.GetOrgNameAndStream()
 		orgAndName := fmt.Sprintf("%s/%s", org, name)
 		var resolved pplugin.ResolvedPluginVersion
-		if ref.IsFromTurbotHub() {
+		if ref.IsDigest() {
+			// a plugin pinned by digest names exactly one image: there is nothing for the hub to resolve
+			resolved = digestResolvedPluginVersion(ref)
+		} else if ref.IsFromTurbotHub() {
 			rpv, err := pplugin.GetLatestPluginVersionByConstraint(ctx, state.InstallationID, org, name, constraint)
 			if err != nil || rpv == nil {
 				report := &pplugin.PluginInstallReport{
@@ -468,13 +484,32 @@ func runPluginUpdateCmd(cmd *cobra.Command, args []string) {
 			key := fmt.Sprintf("%s/%s@%s", org, name, constraint)
 
 			plugins = append(plugins, key)
+			if ref.IsDigest() {
+				updateResults = append(updateResults, pinnedByDigestReport(k))
+				continue
+			}
 			runUpdatesFor = append(runUpdatesFor, v)
 		}
 	} else {
 		// get the args and retrieve the installed versions
 		for _, p := range plugins {
 			ref := pociinstaller.NewImageRef(p)
+			if err := ref.Validate(); err != nil {
+				exitCode = pconstants.ExitCodeInsufficientOrWrongInputs
+				updateResults = append(updateResults, &pplugin.PluginInstallReport{
+					Skipped:        true,
+					Plugin:         p,
+					SkipReason:     err.Error(),
+					IsUpdateReport: true,
+				})
+				continue
+			}
 			isExists, _ := pplugin.Exists(ctx, p)
+			if isExists && ref.IsDigest() {
+				// a plugin pinned by digest is one exact image: there is no update to look for
+				updateResults = append(updateResults, pinnedByDigestReport(p))
+				continue
+			}
 			if isExists {
 				if strings.HasPrefix(ref.DisplayImageRef(), constants.TailpipeHubOCIBase) {
 					runUpdatesFor = append(runUpdatesFor, pluginVersions[ref.DisplayImageRef()])
@@ -486,7 +521,8 @@ func runPluginUpdateCmd(cmd *cobra.Command, args []string) {
 			} else {
 				// Plugin not installed locally. If it's a hub plugin, check if it exists in hub.
 				org, name, constraint := ref.GetOrgNameAndStream()
-				if ref.IsFromTurbotHub() {
+				// a digest names no version for the hub to look up
+				if ref.IsFromTurbotHub() && !ref.IsDigest() {
 					if _, err := pplugin.GetLatestPluginVersionByConstraint(ctx, state.InstallationID, org, name, constraint); err != nil {
 						updateResults = append(updateResults, &pplugin.PluginInstallReport{
 							Skipped:        true,
@@ -632,7 +668,8 @@ func installPlugin(ctx context.Context, resolvedPlugin pplugin.ResolvedPluginVer
 		msg := ""
 		// used to build data for the plugin install report to be used for display purposes
 		_, name, constraint := pociinstaller.NewImageRef(resolvedPlugin.GetVersionTag()).GetOrgNameAndStream()
-		if isPluginNotFoundErr(err) {
+		if isPluginNotFoundErr(err) && !pociinstaller.NewImageRef(resolvedPlugin.GetVersionTag()).IsDigest() {
+			// (an error for a digest is kept as it is: it names the digest that was not found)
 			exitCode = pconstants.ExitCodePluginNotFound
 			msg = pconstants.InstallMessagePluginNotFound
 		} else {
@@ -725,7 +762,7 @@ func runPluginUninstallCmd(cmd *cobra.Command, args []string) {
 				exitCode = pconstants.ExitCodePluginNotFound
 				// check hub existence to tailor message
 				ref := pociinstaller.NewImageRef(p)
-				if ref.IsFromTurbotHub() {
+				if ref.IsFromTurbotHub() && !ref.IsDigest() {
 					org, name, constraint := ref.GetOrgNameAndStream()
 					if _, herr := pplugin.GetLatestPluginVersionByConstraint(ctx, state.InstallationID, org, name, constraint); herr != nil {
 						// Not on hub and not installed locally
@@ -744,6 +781,27 @@ func runPluginUninstallCmd(cmd *cobra.Command, args []string) {
 	}
 	statushooks.Done(ctx)
 	reports.Print()
+}
+
+// digestResolvedPluginVersion returns the plugin version to install for a ref pinned by digest
+// (aws@sha256:<64 hex>). It names the image by its digest and carries it as the constraint, so
+// the install record keeps it.
+func digestResolvedPluginVersion(ref *pociinstaller.ImageRef) pplugin.ResolvedPluginVersion {
+	digest := ref.Digest()
+	name := strings.TrimSuffix(ref.RequestedRef, "@"+digest)
+	// GetVersionTag joins the two with a ':', which spells the ref <name>@sha256:<hex>
+	algorithm, hex, _ := strings.Cut(digest, ":")
+	return pplugin.NewResolvedPluginVersion(name+"@"+algorithm, hex, digest)
+}
+
+// pinnedByDigestReport is the update report for an installed plugin pinned by digest: it is left as it is
+func pinnedByDigestReport(plugin string) *pplugin.PluginInstallReport {
+	return &pplugin.PluginInstallReport{
+		Skipped:        true,
+		Plugin:         plugin,
+		SkipReason:     constants.InstallMessagePluginPinnedByDigest,
+		IsUpdateReport: true,
+	}
 }
 
 func isPluginNotFoundErr(err error) bool {
