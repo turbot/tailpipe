@@ -1,3 +1,13 @@
+## [0.10.0] - 2026-12-08
+
+### What's new
+
+- `tailpipe plugin install` now accepts a plugin pinned by OCI digest (`aws@sha256:<digest>`), and `plugin update` leaves it as it is. (#729)
+
+### Bug fixes
+
+- Updated Go dependencies to their latest compatible versions, including pipe-fittings v2.10.0 and the Tailpipe plugin SDK v0.10.0, with the latest bug and security fixes. (#724)
+
 ## [0.9.1] - 2026-12-01
 
 - `tailpipe collect` no longer logs an error for a temporary file that is already gone, and when a file really cannot be deleted the log now shows the delete's own error. (#707)
