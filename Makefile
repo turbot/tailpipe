@@ -26,6 +26,14 @@ release-dry-run:
 		ghcr.io/turbot/goreleaser-cross:${GOLANG_CROSS_VERSION} \
 		--clean --skip=validate --skip=publish --snapshot
 
+# Runs the Linux distro install test (.github/workflows/test-shipped.yml) against a released version.
+# The release router starts the same workflow after each release.
+# Usage: make test-shipped VERSION=v1.0.0
+.PHONY: test-shipped
+test-shipped:
+	@test -n "$(VERSION)" || { echo "VERSION is required, for example: make test-shipped VERSION=v1.0.0" >&2; exit 1; }
+	gh workflow run test-shipped.yml -f version=$(VERSION)
+
 .PHONY: release-acceptance
 release-acceptance:
 	@docker run \
