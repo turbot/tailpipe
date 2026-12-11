@@ -9,13 +9,26 @@
     "go"
   ],
   "secrets": {},
+  "merge": {
+    "personPaths": [
+      ".github/**",
+      ".claude/**",
+      "CLAUDE.md",
+      ".epics/*/epic.md",
+      ".epics/*/decisions.md",
+      ".epics/*/design/**",
+      ".goreleaser.yml",
+      "scripts/install.sh",
+      "internal/ociinstaller/**"
+    ]
+  },
   "releasePr": {
-    "workflow": "release.yml",
-    "base": "main"
+    "workflow": "shipyard-release.yml",
+    "base": "main",
+    "via": "router"
   },
   "releasePrep": {
-    "prepWorkflow": "prep.yml",
-    "releaseWorkflow": "release.yml"
+    "via": "router"
   },
   "chores": {
     "security-audit": {
