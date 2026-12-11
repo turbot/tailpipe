@@ -2,6 +2,22 @@ OUTPUT_DIR?=/usr/local/bin
 PACKAGE_NAME          := github.com/turbot/tailpipe
 GOLANG_CROSS_VERSION  ?= gcc13-osxcross-20251006102018
 
+GOLANGCI_LINT_VERSION ?= v2.15.0
+
+# The PR test's checks that need no cloud account, the same as the lint job and the unit tests of the acceptance job in
+# .github/workflows/test-pr.yml. The acceptance suite is left out: it needs the goreleaser build in docker and plugins
+# installed from the registry (see tests/acceptance/run-local.sh).
+.PHONY: test-pr
+test-pr: lint test
+
+.PHONY: lint
+lint:
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run --timeout=10m
+
+.PHONY: test
+test:
+	go test -count=1 -timeout 30s ./...
+
 # sed 's/[\/_]/-/g': Replaces both slashes (/) and underscores (_) with hyphens (-).
 # sed 's/[^a-zA-Z0-9.-]//g': Removes any character that isn’t alphanumeric, a dot (.), or a hyphen (-).
 # This is to ensure that the branch name is a valid semver pre-release identifier.

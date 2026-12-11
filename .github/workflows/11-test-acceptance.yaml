@@ -1,6 +1,6 @@
 name: "11 - Test: Acceptance"
 on:
-  # A pull request runs it through 01-ci.yaml.
+  # A pull request runs it through test-pr.yml.
   workflow_call:
   push:
     tags:
