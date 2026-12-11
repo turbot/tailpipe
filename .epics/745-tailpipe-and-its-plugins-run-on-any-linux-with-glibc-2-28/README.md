@@ -159,7 +159,7 @@ transforms after it applies them today; the CLI now applies them itself.
 |---|---|---|---|
 | new | new SDK | CLI converts | work |
 | new | old SDK | plugin converts, as today | work |
-| old (v0.10.1 or earlier) | new SDK | stop with "needs Tailpipe vX" | work |
+| old (v0.10.1 or earlier) | new SDK | stop with "upgrade Tailpipe" | work |
 | old | old SDK | as today | work |
 
 Why we accept the break in row 3 (decided 2026-12-11): every shipped CLI installs
@@ -204,7 +204,7 @@ picks the way.
 | Check | How it can be read |
 |---|---|
 | Linux CLI binary needs glibc 2.28 or older, GLIBCXX 3.4.25 or older | the binary's version needs (`objdump -T`, or `readelf -V`) |
-| Plugin binary is static | no program interpreter in the ELF header (`file`, or `readelf -l`) |
+| Plugin binary is static (in each plugin repo's checks, before merge) | no program interpreter in the ELF header (`file`, or `readelf -l`) |
 | Binary was built with the pinned Go | `go version -m <binary>` |
 
 The post-release distro check (`12-test-post-release-linux-distros.yaml`) also changes:
@@ -235,6 +235,9 @@ and wait on each other with `Depends-on:` lines in the order of 4.3. Filed on 20
 | turbot/tailpipe-plugin-aws#334, turbot/tailpipe-plugin-azure#159: static, pure-Go release | #328 released |
 | turbot/tailpipe-plugin-core#83, turbot/tailpipe-plugin-gcp#168: static, pure-Go release | #328 and #748 released |
 
+turbot/powerpipe#1371 (Powerpipe runs on any Linux with glibc 2.28) is filed unarmed: it is
+armed once the release system can build each OS in its own environment.
+
 The release system's two items (a build environment for each OS, and the glibc and Go checks
 before publish) are filed in its own repo. The plan adds what is left in this repo: the minimum
 core version after core#83 ships, the distro check, and the Linux build move once the release
@@ -245,7 +248,11 @@ system can build each OS on its own.
 - **CSV type detection.** CSV and JSONL users move from DuckDB 1.2.1 (in the plugin) to 1.4.3
   (in the CLI). DuckDB's CSV sniffer changed between those versions. The parity criterion in
   `epic.md` is there to catch it.
-- **Old CLIs.** Row 3 of 4.2. The error must name the version and say how to upgrade.
+- **Old CLIs.** Row 3 of 4.2. The error must say how to upgrade. It names no version, because
+  the SDK releases before the CLI that converts. The core and gcp changelogs name the version.
+- **Plugin publish checks.** The shared plugin workflow in `turbot/steampipe-workflows` builds and
+  publishes in one job, and the fleet does not serve that repo. So each plugin repo fails a bad
+  change before it merges, instead of stopping the publish itself.
 - **The five plugins** use `main` as their default branch, where the fleet's other Tailpipe
   repos use `develop`. Three of them run a stale bot, which can hold fleet work on a public
   repo.

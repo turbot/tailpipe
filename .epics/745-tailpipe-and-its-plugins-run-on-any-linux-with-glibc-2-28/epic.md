@@ -26,16 +26,18 @@ published, so a build change can not break an install again without someone seei
   system, Amazon Linux 2023 and the Ubuntu LTS releases it names. Each job runs the version its
   name says, with the latest core plugin installed fresh.
 - A custom table read from CSV files, and one read from JSONL files, give the same rows, values
-  and column types with the new Tailpipe and core plugin as with Tailpipe v0.10.1 and core v0.2.11.
-  The test files use each CSV and JSONL format option the docs list.
+  and column types with the new Tailpipe and core plugin as with Tailpipe v0.10.1 and core v0.2.11,
+  apart from the values Tailpipe makes new on each run (the row id and the ingest time). The test
+  files use each CSV and JSONL format option the docs list.
 - Tailpipe v0.10.1 with the new core plugin stops a CSV or JSONL custom table collection with a
-  message that names the Tailpipe version it needs, and its other tables still collect.
+  message that tells the user to upgrade Tailpipe, and its other tables still collect.
 - The new Tailpipe still collects a JSONL table from a plugin built on the old SDK (the gcp
   billing report table of gcp v0.6.1).
 - A Tailpipe or Powerpipe release whose Linux binary needs a glibc newer than 2.28 stops before
   anything is published.
-- A core, aws, azure or gcp release whose Linux binary is not static, or was built with a Go
-  version other than the one its repo pins, stops before anything is published.
+- In core, aws, azure and gcp, a change that would make the Linux release binary not static, or
+  built with a Go version other than the one the repo pins, fails the repo's checks before it
+  merges.
 - The Linux binaries of the latest github, apache, nginx, pipes and chaos plugin releases are
   statically linked too.
 - No Tailpipe or Powerpipe release is built in the Turbot-made cross-compile image
@@ -53,7 +55,8 @@ published, so a build change can not break an install again without someone seei
 - Compatibility: the new CLI still accepts already-converted JSONL from plugins on the old SDK.
   The CLI tells the plugin, in the collect request, that it converts CSV and JSONL itself. A plugin
   on the new SDK that does not get this from the CLI stops a CSV or JSONL collection with an error
-  that names the Tailpipe version it needs. Its other tables work as before.
+  that tells the user to upgrade Tailpipe. It names no version number, because the SDK releases
+  before the CLI that converts. Its other tables work as before.
 - Release order: the SDK first, then the CLI that converts, then core and gcp. aws and azure use
   neither format, so they may release after the SDK. Then the CLI raises its minimum core plugin
   version to the first pure-Go core.
@@ -69,7 +72,10 @@ published, so a build change can not break an install again without someone seei
 
 ## Kept for a person
 
-- Nothing is kept for a person.
+- Adding github, apache, nginx, pipes and chaos to the fleet's GitHub App installation (an org
+  owner's step), kept for @e-gineer. Default: those five stay off the fleet and release nothing.
+- Arming the Tailpipe and Powerpipe Linux build moves once the release system can build each OS
+  in its own environment, kept for @e-gineer. Default: they stay unarmed.
 
 ## Out of scope
 
