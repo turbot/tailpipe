@@ -226,7 +226,19 @@ The post-release distro check (`12-test-post-release-linux-distros.yaml`) also c
 | Shipyard (release system) | yes | build each OS in its own environment; the glibc check |
 
 The issues in the other repos carry `Epic: turbot/tailpipe:745-tailpipe-and-its-plugins-run-on-any-linux-with-glibc-2-28`
-and wait on each other with `Depends-on:` lines in the order of 4.3.
+and wait on each other with `Depends-on:` lines in the order of 4.3. Filed on 2026-12-11:
+
+| Issue | Waits for |
+|---|---|
+| turbot/tailpipe-plugin-sdk#328: plugins built on the SDK need no C toolchain | this brief merged |
+| turbot/tailpipe#748: Tailpipe converts CSV and JSONL files itself | #328 released |
+| turbot/tailpipe-plugin-aws#334, turbot/tailpipe-plugin-azure#159: static, pure-Go release | #328 released |
+| turbot/tailpipe-plugin-core#83, turbot/tailpipe-plugin-gcp#168: static, pure-Go release | #328 and #748 released |
+
+The release system's two items (a build environment for each OS, and the glibc and Go checks
+before publish) are filed in its own repo. The plan adds what is left in this repo: the minimum
+core version after core#83 ships, the distro check, and the Linux build move once the release
+system can build each OS on its own.
 
 ## 6. Risks
 
