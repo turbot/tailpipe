@@ -210,9 +210,9 @@ picks the way.
 | Plugin binary is static (in each plugin repo's checks, before merge) | no program interpreter in the ELF header (`file`, or `readelf -l`) |
 | Binary was built with the pinned Go | `go version -m <binary>` |
 
-The fleet's GitHub App can not push changes to workflow files. A new job in a plugin's `test-pr`
-workflow needs a person's PR. A check that runs inside `go test`, which `test-pr` runs already,
-does not.
+Unless a repo is set up for the fleet's workflow push, a fleet run can not push a workflow
+change. It parks the file for a person to move into place. A check that runs inside `go test`,
+which `test-pr` runs already, needs no workflow change. chaos has no PR check workflow yet.
 
 The post-release distro check (`12-test-post-release-linux-distros.yaml`) also changes:
 
