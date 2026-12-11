@@ -177,8 +177,11 @@ SDK release ──► CLI release (converts) ──► core release ──► CL
      └─► aws release, azure release   (neither uses CSV or JSONL)
 ```
 
-The other five plugins follow once they are on the fleet. Until then they release nothing, so
-no new build can break them.
+github, apache, nginx, pipes and chaos use neither format either, so they release after the SDK,
+like aws and azure. Until each one is static it releases nothing: its next release in today's
+shared build would need glibc 2.38 (section 1). The weekly release of github, apache, nginx and
+pipes is held (`cadence: manual` in their release settings). chaos is not on the release system
+and releases only by hand.
 
 ### 4.4 CLI builds
 
@@ -207,6 +210,10 @@ picks the way.
 | Plugin binary is static (in each plugin repo's checks, before merge) | no program interpreter in the ELF header (`file`, or `readelf -l`) |
 | Binary was built with the pinned Go | `go version -m <binary>` |
 
+The fleet's GitHub App can not push changes to workflow files. A new job in a plugin's `test-pr`
+workflow needs a person's PR. A check that runs inside `go test`, which `test-pr` runs already,
+does not.
+
 The post-release distro check (`12-test-post-release-linux-distros.yaml`) also changes:
 
 - Add Rocky Linux 8, the floor system.
@@ -222,7 +229,7 @@ The post-release distro check (`12-test-post-release-linux-distros.yaml`) also c
 | turbot/tailpipe-plugin-core, -gcp | yes | new SDK, cgo off, pinned Go; release after the CLI |
 | turbot/tailpipe-plugin-aws, -azure | yes | new SDK, cgo off, pinned Go; release after the SDK |
 | turbot/powerpipe | yes | Linux build in manylinux once Shipyard builds each OS on its own |
-| tailpipe-plugin-github, -apache, -nginx, -pipes, -chaos | not yet | onboard, then the same move as aws |
+| turbot/tailpipe-plugin-github, -apache, -nginx, -pipes, -chaos | yes | new SDK, cgo off, pinned Go; release after the SDK |
 | Shipyard (release system) | yes | build each OS in its own environment; the glibc check |
 
 The issues in the other repos carry `Epic: turbot/tailpipe:745-tailpipe-and-its-plugins-run-on-any-linux-with-glibc-2-28`
@@ -234,6 +241,10 @@ and wait on each other with `Depends-on:` lines in the order of 4.3. Filed on 20
 | turbot/tailpipe#748: Tailpipe converts CSV and JSONL files itself | #328 released |
 | turbot/tailpipe-plugin-aws#334, turbot/tailpipe-plugin-azure#159: static, pure-Go release | #328 released |
 | turbot/tailpipe-plugin-core#83, turbot/tailpipe-plugin-gcp#168: static, pure-Go release | #328 and #748 released |
+| turbot/tailpipe-plugin-github#48, turbot/tailpipe-plugin-apache#66, turbot/tailpipe-plugin-nginx#84, turbot/tailpipe-plugin-pipes#78, turbot/tailpipe-plugin-chaos#19: static, pure-Go release | #328 released |
+
+The fleet can not wait on a release in another repo. So each issue above that waits on one stays
+held (`fleet:waiting`) until a person takes that label off after the release is out.
 
 turbot/powerpipe#1371 (Powerpipe runs on any Linux with glibc 2.28) is filed unarmed: it is
 armed once the release system can build each OS in its own environment.
@@ -253,9 +264,8 @@ system can build each OS on its own.
 - **Plugin publish checks.** The shared plugin workflow in `turbot/steampipe-workflows` builds and
   publishes in one job, and the fleet does not serve that repo. So each plugin repo fails a bad
   change before it merges, instead of stopping the publish itself.
-- **The five plugins** use `main` as their default branch, where the fleet's other Tailpipe
-  repos use `develop`. Three of them run a stale bot, which can hold fleet work on a public
-  repo.
+- **The five plugins** joined the fleet on 2026-12-11. Three of them run a stale bot, which can
+  hold fleet work on a public repo.
 - **Fresh installs stay broken** on RHEL 9, Rocky 9, Amazon Linux 2023, Ubuntu 22.04 and
   Debian 12 until the first pure-Go core ships. We chose this over a stopgap rebuild in the
   Turbot image.

@@ -19,9 +19,9 @@ published, so a build change can not break an install again without someone seei
 - The Linux binaries (amd64 and arm64) of the latest Tailpipe release need glibc 2.28 or older,
   and GLIBCXX 3.4.25 or older (the C++ runtime of Rocky Linux 8), read from the released binaries.
 - The Linux binaries (amd64 and arm64) of the latest Powerpipe release meet the same two limits.
-- The Linux binaries of the latest core, aws, azure and gcp plugin releases are statically linked.
-  Each one reports the Go version its repo pins, and that version was the newest patch of its Go
-  line on the day of the release.
+- The Linux binaries of the latest core, aws, azure, gcp, github, apache, nginx, pipes and chaos
+  plugin releases are statically linked. Each one reports the Go version its repo pins, and that
+  version was the newest patch of its Go line on the day of the release.
 - The post-release distro check of a Tailpipe release passes on Rocky Linux 8, a RHEL 9 family
   system, Amazon Linux 2023 and the Ubuntu LTS releases it names. Each job runs the version its
   name says, with the latest core plugin installed fresh.
@@ -35,11 +35,9 @@ published, so a build change can not break an install again without someone seei
   billing report table of gcp v0.6.1).
 - A Tailpipe or Powerpipe release whose Linux binary needs a glibc newer than 2.28 stops before
   anything is published.
-- In core, aws, azure and gcp, a change that would make the Linux release binary not static, or
+- In each of those nine plugins, a change that would make the Linux release binary not static, or
   built with a Go version other than the one the repo pins, fails the repo's checks before it
   merges.
-- The Linux binaries of the latest github, apache, nginx, pipes and chaos plugin releases are
-  statically linked too.
 - No Tailpipe or Powerpipe release is built in the Turbot-made cross-compile image
   (`ghcr.io/turbot/goreleaser-cross`).
 
@@ -57,13 +55,14 @@ published, so a build change can not break an install again without someone seei
   on the new SDK that does not get this from the CLI stops a CSV or JSONL collection with an error
   that tells the user to upgrade Tailpipe. It names no version number, because the SDK releases
   before the CLI that converts. Its other tables work as before.
-- Release order: the SDK first, then the CLI that converts, then core and gcp. aws and azure use
-  neither format, so they may release after the SDK. Then the CLI raises its minimum core plugin
-  version to the first pure-Go core.
+- Release order: the SDK first, then the CLI that converts, then core and gcp. aws, azure, github,
+  apache, nginx, pipes and chaos use neither format, so they may release after the SDK. Then the
+  CLI raises its minimum core plugin version to the first pure-Go core.
 - Each release is built with the exact Go version its repo pins, the newest patch of the Go line.
   Never a Go version that the toolchain picks without being asked, from the module's `go` line.
-- The five plugins the fleet does not serve yet (github, apache, nginx, pipes, chaos) release
-  nothing until they are on the fleet and on the new SDK.
+- github, apache, nginx and pipes release nothing until they are static: their next release in
+  today's shared plugin build would need glibc 2.38. Their release settings hold the weekly
+  release (`cadence: manual`), and each plugin's static change lifts that hold.
 - No DuckDB version changes in this epic: the CLI stays on the DuckDB it uses today.
 
 ## The fleet may decide
@@ -72,8 +71,9 @@ published, so a build change can not break an install again without someone seei
 
 ## Kept for a person
 
-- Adding github, apache, nginx, pipes and chaos to the fleet's GitHub App installation (an org
-  owner's step), kept for @e-gineer. Default: those five stay off the fleet and release nothing.
+- Starting each issue that waits on a release in another repo, once that release is out, kept for
+  @e-gineer: the fleet can not wait on another repo's release, so those issues stay held
+  (`fleet:waiting`). Default: they stay held.
 - Arming the Tailpipe and Powerpipe Linux build moves once the release system can build each OS
   in its own environment, kept for @e-gineer. Default: they stay unarmed.
 
