@@ -74,6 +74,8 @@ published, so a build change can not break an install again without someone seei
 - Starting each issue that waits on a release in another repo, once that release is out, kept for
   @e-gineer: the fleet can not wait on another repo's release, so those issues stay held
   (`fleet:waiting`). Default: they stay held.
+- Releasing chaos once it is on the new SDK, kept for @e-gineer: it is not on the release system,
+  so a person pushes its tag. Default: chaos stays at v0.2.3.
 - Arming the Tailpipe and Powerpipe Linux build moves once the release system can build each OS
   in its own environment, kept for @e-gineer. Default: they stay unarmed.
 

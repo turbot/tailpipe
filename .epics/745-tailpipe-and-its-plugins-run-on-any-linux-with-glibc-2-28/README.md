@@ -181,7 +181,7 @@ github, apache, nginx, pipes and chaos use neither format either, so they releas
 like aws and azure. Until each one is static it releases nothing: its next release in today's
 shared build would need glibc 2.38 (section 1). The weekly release of github, apache, nginx and
 pipes is held (`cadence: manual` in their release settings). chaos is not on the release system
-and releases only by hand.
+(a test plugin that releases release candidates by hand), so a person pushes its tag.
 
 ### 4.4 CLI builds
 
@@ -212,7 +212,8 @@ picks the way.
 
 Unless a repo is set up for the fleet's workflow push, a fleet run can not push a workflow
 change. It parks the file for a person to move into place. A check that runs inside `go test`,
-which `test-pr` runs already, needs no workflow change. chaos has no PR check workflow yet.
+which `test-pr` runs already, needs no workflow change. chaos gets the same `test-pr` workflow in
+turbot/tailpipe-plugin-chaos#20.
 
 The post-release distro check (`12-test-post-release-linux-distros.yaml`) also changes:
 
