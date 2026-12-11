@@ -74,7 +74,7 @@ in its own environment, and its owner approves that.
 
 - The Linux binaries (amd64 and arm64) of the next Tailpipe release need glibc 2.28 or older and GLIBCXX
   3.4.25 or older, read from the released binaries.
-- The next release starts and runs a query on Rocky Linux 8 and on Amazon Linux 2023.
+- The next release's binary starts and prints its version on Rocky Linux 8 and on Amazon Linux 2023.
 - The next release publishes the same macOS archives as before.
 - No release, and no local release dry run, is built in the Turbot-made cross-compile image.
 - A Linux binary that needs a glibc newer than 2.28 stops the release before anything is published.
@@ -94,11 +94,13 @@ Type: Task
 Title: The post-release distro check covers Rocky Linux 8
 Area: release-and-checks
 Depends-on: linux-build-manylinux
+Depends-on: turbot/tailpipe-plugin-core#83 (released)
 
 ### What we want
 
-The post-release distro check gains a Rocky Linux 8 job, the floor system, and each Ubuntu job runs the
-Ubuntu version its name says (22.04 and 24.04) instead of whatever the newest image is. Every job
+The post-release distro check gains a Rocky Linux 8 job, the floor system, and an Ubuntu 22.04 job beside
+the Ubuntu 24 one; each Ubuntu job runs the Ubuntu version its name says instead of whatever the newest
+image is. Every job
 installs the Tailpipe version under test and the latest core plugin fresh, and runs the same smoke test.
 
 ### Why it matters
