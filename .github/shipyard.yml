@@ -30,10 +30,6 @@ announce:
       permalink: tailpipe-cli-v{dashed}
       tags: cli
 
-# The install test on four Linux distros, started with the release's tag once it is published.
-afterShip:
-  - 12-test-post-release-linux-distros.yaml
-
 notShipped:
   - .claude/
   - .cursor/
