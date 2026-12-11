@@ -1,9 +1,8 @@
 # The PR test: it runs the test workflows, and its last job `test-pr` fails when any of them failed or was cancelled.
-# Branch protection requires the `test-pr` check, so a test job added here and listed under `needs` of `test-pr` holds
-# the PR with no other change. `make test-pr` runs the checks that need no cloud account on a laptop.
+# The `develop` branch rule requires `ci` today and will require `test-pr` later. A test job added here and listed under
+# `needs` of both gate jobs holds the PR through either. `make test-pr` runs the checks that need no cloud account on a laptop.
 # A test workflow called from here does not run on `pull_request` itself, so each runs once per PR, a release PR (into main)
 # included. The release record runs this workflow by hand (workflow_dispatch) on a release PR's head.
-# The `ci` job posts the same result under the name the `develop` branch rule still requires; it goes once the rule requires `test-pr`.
 name: "test-pr"
 
 on:
@@ -22,14 +21,14 @@ jobs:
     uses: ./.github/workflows/11-test-acceptance.yaml
     secrets: inherit
 
-  test-pr:
-    name: test-pr
-    # Always runs, so a failed or cancelled job reports as `test-pr` failing, not as a skipped (passing) gate.
+  # The same gate under its old name, until the `develop` rule requires `test-pr` and a later change drops this job.
+  # Keep it first, so the file ends in `test-pr`.
+  ci:
+    name: ci
     if: ${{ always() }}
     needs: [lint, acceptance]
     runs-on: ubuntu-latest
     steps:
-      # A job skipped on purpose (a path filter) has the result `skipped` and passes.
       - name: Fail when a needed job failed or was cancelled
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
@@ -42,13 +41,14 @@ jobs:
             esac
           done
 
-  # The same gate under its old name, until the `develop` rule requires `test-pr` and a later change drops this job.
-  ci:
-    name: ci
+  test-pr:
+    name: test-pr
+    # Always runs, so a failed or cancelled job reports as `test-pr` failing, not as a skipped (passing) gate.
     if: ${{ always() }}
     needs: [lint, acceptance]
     runs-on: ubuntu-latest
     steps:
+      # A job skipped on purpose (a path filter) has the result `skipped` and passes.
       - name: Fail when a needed job failed or was cancelled
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
