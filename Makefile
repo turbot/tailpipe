@@ -2,6 +2,34 @@ OUTPUT_DIR?=/usr/local/bin
 PACKAGE_NAME          := github.com/turbot/tailpipe
 GOLANG_CROSS_VERSION  ?= gcc13-osxcross-20251006102018
 
+GOLANGCI_LINT_VERSION ?= v2.15.0
+
+# Bare `make` builds (README's build step), whatever target comes first in this file.
+.DEFAULT_GOAL := build
+
+# The PR test's checks that need no cloud account, the same as the lint job, the unit tests and the acceptance suite of
+# .github/workflows/test-pr.yml.
+.PHONY: test-pr
+test-pr: lint test test-acceptance
+
+.PHONY: lint
+lint:
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run --timeout=10m
+
+.PHONY: test
+test:
+	go test -count=1 -timeout 30s ./...
+
+# The acceptance suite, against a tailpipe built from this checkout into a temporary folder (not `make build`, which
+# installs into OUTPUT_DIR). tests/acceptance/run-local.sh installs the chaos and aws plugins from the public registry into
+# another temporary folder, so it needs network access but no cloud account. It also needs the bats submodules
+# (`git submodule update --init`), jq, node, npm and npx.
+.PHONY: test-acceptance
+test-acceptance:
+	bin=$$(mktemp -d) && trap 'rm -rf "$$bin"' EXIT && \
+	go build -o "$$bin/tailpipe" . && \
+	PATH="$$bin:$$PATH" TAILPIPE_UPDATE_CHECK=false tests/acceptance/run-local.sh
+
 # sed 's/[\/_]/-/g': Replaces both slashes (/) and underscores (_) with hyphens (-).
 # sed 's/[^a-zA-Z0-9.-]//g': Removes any character that isn’t alphanumeric, a dot (.), or a hyphen (-).
 # This is to ensure that the branch name is a valid semver pre-release identifier.
