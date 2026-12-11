@@ -1,6 +1,6 @@
 # The PR test: it runs the test workflows, and its last job `test-pr` fails when any of them failed or was cancelled.
-# The `develop` branch rule requires `ci` today and will require `test-pr` later. A test job added here and listed under
-# `needs` of both gate jobs holds the PR through either. `make test-pr` runs the checks that need no cloud account on a laptop.
+# The `develop` branch rule requires `test-pr`. A test job added here and listed under `needs` of `test-pr` holds the PR
+# through it. `make test-pr` runs the checks that need no cloud account on a laptop.
 # A test workflow called from here does not run on `pull_request` itself, so each runs once per PR, a release PR (into main)
 # included. The release record runs this workflow by hand (workflow_dispatch) on a release PR's head.
 name: "test-pr"
@@ -20,26 +20,6 @@ jobs:
   acceptance:
     uses: ./.github/workflows/11-test-acceptance.yaml
     secrets: inherit
-
-  # The same gate under its old name, until the `develop` rule requires `test-pr` and a later change drops this job.
-  # Keep it first, so the file ends in `test-pr`.
-  ci:
-    name: ci
-    if: ${{ always() }}
-    needs: [lint, acceptance]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Fail when a needed job failed or was cancelled
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "Needed jobs: $RESULTS"
-          for result in $RESULTS; do
-            case "$result" in
-              success|skipped) ;;
-              *) echo "::error::a needed job ended as $result"; exit 1 ;;
-            esac
-          done
 
   test-pr:
     name: test-pr
