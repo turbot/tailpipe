@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Go command of Tailpipe's Linux release builds. goreleaser runs it as `gobinary` (.goreleaser.linux-*.yml), with the
+# The Go command of Tailpipe's Linux release builds. goreleaser runs it as the build's `tool` (.goreleaser.linux-*.yml), with the
 # arguments and environment it would give `go`, and it runs the real `go` inside the PyPA manylinux_2_28 image the build names in
 # MANYLINUX_IMAGE (pinned by digest). The Linux binary is linked against that image's glibc 2.28 and gcc, so it starts on
 # every Linux with glibc 2.28 or later.
