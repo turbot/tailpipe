@@ -4,12 +4,24 @@ kind: go-cli
 product: Tailpipe
 cadence: weekly
 
-# A cgo build: DuckDB is cross-compiled in this image, and the linux-arm64 binary links only on an arm machine.
+# A cgo build: DuckDB links in the binary. Each OS builds in its own environment (one job each, on a runner of its own, with its own
+# goreleaser file); the release is every file they made. A Linux binary is built in the PyPA manylinux_2_28 image named in its goreleaser
+# file (a Linux environment names no image of its own: the release system runs goreleaser itself inside an image, and that image has
+# none), and a release whose Linux binary needs a newer glibc or GLIBCXX than the floor (RHEL 8's) is stopped before anything is published.
 build:
   cgo: true
-  image: ghcr.io/turbot/goreleaser-cross:gcc13-osxcross-20251006102018
-  runner: ubuntu-24.04-arm
-  platform: linux/arm64
+  environments:
+    - name: linux-amd64
+      runner: ubuntu-24.04
+      goreleaser: .goreleaser.linux-amd64.yml
+    - name: linux-arm64
+      runner: ubuntu-24.04-arm
+      goreleaser: .goreleaser.linux-arm64.yml
+    - name: macos
+      runner: macos-15
+      goreleaser: .goreleaser.darwin.yml
+  glibc: "2.28"
+  glibcxx: "3.4.25"
 
 # The tap, the formula's name and the license are the defaults (turbot/homebrew-tap, tailpipe, the repo's own).
 homebrew:
@@ -38,12 +50,12 @@ notShipped:
   - .github/
   - tests/
   - "**/*_test.go"
-  - .acceptance.goreleaser.yml
   - .golangci.yml
   - .gitignore
   - .gitleaksignore
   - .gitmodules
   - README.md
   - scripts/linux_container_info.sh
+  - scripts/manylinux-go.sh
   - scripts/prepare_*.sh
   - scripts/smoke_test.sh
