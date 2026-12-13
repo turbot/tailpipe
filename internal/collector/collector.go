@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,8 @@ import (
 	"github.com/turbot/tailpipe-plugin-sdk/events"
 	sdkfilepaths "github.com/turbot/tailpipe-plugin-sdk/filepaths"
 	"github.com/turbot/tailpipe-plugin-sdk/row_source"
+	"github.com/turbot/tailpipe-plugin-sdk/schema"
+	"github.com/turbot/tailpipe-plugin-sdk/table"
 	"github.com/turbot/tailpipe/internal/config"
 	"github.com/turbot/tailpipe/internal/database"
 	localfilepaths "github.com/turbot/tailpipe/internal/filepaths"
@@ -54,6 +57,12 @@ type Collector struct {
 
 	// database connection
 	db *database.DuckDb
+
+	// the full schema of a CSV or JSONL table, with source names and transforms: it is used to convert the raw files
+	// the plugin hands over. nil for any other table
+	rawFileSchema *schema.TableSchema
+	// converts raw files to JSONL - created when the first raw file arrives
+	rawFileConverter *database.RawFileConverter
 
 	// bubble tea app
 	app    *tea.Program
@@ -133,6 +142,8 @@ func (c *Collector) Close() {
 	// delete the collection temp dir
 	_ = os.RemoveAll(c.collectionTempDir)
 
+	c.rawFileConverter.Close()
+
 	// close the tea app
 	if c.app != nil {
 		c.app.Quit()
@@ -172,8 +183,18 @@ func (c *Collector) Collect(ctx context.Context, fromTime, toTime time.Time, ove
 		}
 	}
 
+	// a CSV or JSONL table is converted here, from the raw files the plugin hands over (see handleRawFileChunk):
+	// the schema the plugin returned keeps each column's source name and transform, which we apply when we convert
+	// the raw file. The converted JSONL has the mapped, transformed columns, so the schema for reading it has
+	// its source fields cleared. (A plugin on an older SDK has already cleared them: clearing again changes nothing.)
+	tableSchema := collectResponse.Schema
+	if c.partition.FormatSupportsDirectConversion() {
+		c.rawFileSchema = tableSchema
+		tableSchema = tableSchema.WithSourceFieldsCleared()
+	}
+
 	// validate the schema returned by the plugin
-	if err = collectResponse.Schema.Validate(); err != nil {
+	if err = tableSchema.Validate(); err != nil {
 		err := fmt.Errorf("table '%s' returned invalid schema: %w", c.partition.TableName, err)
 		// set execution to error
 		c.execution.done(err)
@@ -209,7 +230,7 @@ func (c *Collector) Collect(ctx context.Context, fromTime, toTime time.Time, ove
 	c.addTimeRangeFilters(resolvedFromTime, toTime)
 
 	// create a parquet writer
-	parquetConvertor, err := database.NewParquetConverter(ctx, cancel, c.execution.id, c.partition, c.sourcePath, collectResponse.Schema, c.updateRowCount, c.db)
+	parquetConvertor, err := database.NewParquetConverter(ctx, cancel, c.execution.id, c.partition, c.sourcePath, tableSchema, c.updateRowCount, c.db)
 	if err != nil {
 		return fmt.Errorf("failed to create parquet writer: %w", err)
 	}
@@ -379,7 +400,7 @@ func (c *Collector) StatusString() string {
 	// print out the execution status
 	if c.execution.state == ExecutionState_ERROR {
 		// if no rows were converted, just show the error
-		if c.status.RowsReceived == 0 {
+		if c.status.rowsReceived() == 0 {
 			str.Reset()
 		}
 		str.WriteString(fmt.Sprintf("Execution failed: %s\n", c.execution.error))
@@ -467,6 +488,15 @@ func (c *Collector) handlePluginEvent(ctx context.Context, e events.Event) {
 			slog.Debug("Chunk event", "execution", ev.ExecutionId, "chunk", ev.ChunkNumber)
 		}
 
+		// a raw CSV or JSONL file: convert it to the JSONL chunk the converter reads
+		if ev.RawFile != nil {
+			if err := c.handleRawFileChunk(ctx, ev); err != nil {
+				slog.Error("failed to convert raw file", "error", err)
+				c.execution.done(err)
+				return
+			}
+		}
+
 		err := c.parquetConvertor.AddChunk(executionId, chunkNumber)
 		if err != nil {
 			slog.Error("failed to add chunk to parquet writer", "error", err)
@@ -498,6 +528,35 @@ func (c *Collector) handlePluginEvent(ctx context.Context, e events.Event) {
 			}
 		}()
 	}
+}
+
+// handleRawFileChunk converts the raw file in a chunk event to the JSONL file for that chunk, in the JSONL path,
+// ready for the parquet convertor. The raw file is never changed or removed: it may be the user's own file.
+func (c *Collector) handleRawFileChunk(ctx context.Context, ev *events.Chunk) error {
+	if c.rawFileSchema == nil {
+		return fmt.Errorf("the plugin sent a raw file for table '%s', which is not a CSV or JSONL table", c.partition.TableName)
+	}
+	if c.rawFileConverter == nil {
+		converter, err := database.NewRawFileConverter(c.collectionTempDir)
+		if err != nil {
+			return err
+		}
+		c.rawFileConverter = converter
+	}
+
+	destFile := filepath.Join(c.sourcePath, table.ExecutionIdToJsonlFileName(ev.ExecutionId, ev.ChunkNumber))
+	rowCount, err := c.rawFileConverter.Convert(ctx, ev.RawFile, c.rawFileSchema, c.partition.TableName, c.partition.ShortName, destFile, time.Now())
+	if err != nil {
+		return err
+	}
+	slog.Info("raw file converted", "file", ev.RawFile.OriginalName, "rows", rowCount, "chunk", ev.ChunkNumber)
+
+	// the plugin does not count the rows of a raw file: count them here
+	c.statusLock.Lock()
+	defer c.statusLock.Unlock()
+	c.status.AddRawFileRows(rowCount)
+	c.updateApp(CollectionStatusUpdateMsg{status: c.status})
+	return nil
 }
 
 func (c *Collector) doCancel() {
