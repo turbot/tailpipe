@@ -1,6 +1,8 @@
 module github.com/turbot/tailpipe
 
-go 1.26.11
+go 1.26.0
+
+toolchain go1.26.11
 
 replace (
 	github.com/c-bata/go-prompt => github.com/turbot/go-prompt v0.2.7
