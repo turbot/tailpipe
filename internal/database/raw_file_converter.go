@@ -141,16 +141,52 @@ func getReadRawFileSql(raw *events.RawFile) (string, error) {
 
 	// the read options are DuckDB named parameters, written by the plugin as name=value: they are passed on as they
 	// are, but each must start with a name, so that what we put into the query is a list of parameters
+	var readOptions []string
 	for _, opt := range raw.ReadOptions {
 		if !readOptionNameRegex.MatchString(opt) {
 			return "", fmt.Errorf("cannot convert %s: invalid read option '%s'", displayName(raw), opt)
 		}
+		if raw.FormatType == constants.SourceFormatDelimited {
+			opt = normaliseCsvReadOption(opt)
+		}
+		readOptions = append(readOptions, opt)
 	}
 	opts := ""
-	if len(raw.ReadOptions) > 0 {
-		opts = ", " + strings.Join(raw.ReadOptions, ", ")
+	if len(readOptions) > 0 {
+		opts = ", " + strings.Join(readOptions, ", ")
 	}
 	return fmt.Sprintf("%s('%s'%s)", readFunc, escapeSqlString(raw.Path), opts), nil
+}
+
+// csvOptionNames maps the names the plugin SDK writes for some read_csv options to the names of the DuckDB in this
+// CLI: the DuckDB the SDK used took the first, the one here takes the second
+var csvOptionNames = map[string]string{
+	"date_format":      "dateformat",
+	"timestamp_format": "timestampformat",
+	"null_str":         "nullstr",
+}
+
+// normaliseCsvReadOption rewrites a read_csv option the way this CLI's DuckDB takes it:
+//   - the option names of csvOptionNames
+//   - force_not_null, which the SDK writes as force_not_null=a,b, as the list DuckDB expects: ['a','b']
+func normaliseCsvReadOption(opt string) string {
+	name, value, found := strings.Cut(opt, "=")
+	if !found {
+		return opt
+	}
+	name = strings.ToLower(strings.TrimSpace(name))
+	if newName, ok := csvOptionNames[name]; ok {
+		name = newName
+	}
+	value = strings.TrimSpace(value)
+	if name == "force_not_null" && !strings.HasPrefix(value, "[") {
+		var items []string
+		for _, col := range strings.Split(value, ",") {
+			items = append(items, fmt.Sprintf("'%s'", escapeSqlString(strings.TrimSpace(col))))
+		}
+		value = "[" + strings.Join(items, ", ") + "]"
+	}
+	return name + "=" + value
 }
 
 // getRawFileCommonFieldsSelectClauses generates the SQL clauses to select the common fields which we are able to

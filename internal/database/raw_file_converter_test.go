@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/turbot/tailpipe-plugin-sdk/events"
+	"github.com/turbot/tailpipe-plugin-sdk/formats"
 	"github.com/turbot/tailpipe-plugin-sdk/schema"
 )
 
@@ -230,4 +231,124 @@ func Test_RawFileConverter_ClosedAndReused(t *testing.T) {
 	c.Close()
 	var nilConv *RawFileConverter
 	nilConv.Close()
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// every option of the delimited format the docs list is passed to read_csv as the plugin SDK writes it
+func Test_RawFileConverter_EveryDelimitedOption(t *testing.T) {
+	dir := t.TempDir()
+	// a header, a comment line, a NULL marker, a quoted NULL, a short row, a date, a timestamp,
+	// a decimal with a comma, and a field with an escaped quote
+	csv := "# a comment\n" +
+		"Id|Full Name|Born|Seen|Score|Note|Missing\n" +
+		"1|\"al\\\"ice\"|04/03/2026|2026-03-04 05:06:07|1,5|NULL|\n" +
+		"2|bob|05/03/2026|2026-03-05 05:06:07|2,25\n" +
+		"3|carol|06/03/2026|2026-03-06 05:06:07|3,5|n|m\n"
+	path := writeTestFile(t, dir, "all.csv", csv)
+
+	d := &formats.Delimited{
+		AllVarchar:       ptr(false),
+		AllowQuotedNulls: ptr(true),
+		Comment:          ptr("#"),
+		DateFormat:       ptr("%d/%m/%Y"),
+		DecimalSeparator: ptr(","),
+		Delimiter:        ptr("|"),
+		Escape:           ptr("\\"),
+		Filename:         ptr(true),
+		Header:           ptr(true),
+		IgnoreErrors:     ptr(true),
+		MaxLineSize:      ptr(1048576),
+		NewLine:          ptr(`\n`),
+		NormalizeNames:   ptr(true),
+		NullPadding:      ptr(true),
+		NullStr:          ptr("NULL"),
+		Quote:            ptr("\""),
+		SampleSize:       ptr(100),
+		TimestampFormat:  ptr("%Y-%m-%d %H:%M:%S"),
+	}
+	raw := &events.RawFile{Path: path, OriginalName: "all.csv", FormatType: "delimited", ReadOptions: d.GetCsvOpts()}
+
+	rows, n, err := convertForTest(t, raw, &schema.TableSchema{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 3 || len(rows) != 3 {
+		t.Fatalf("want 2 rows, got count %d rows %v", n, rows)
+	}
+	r := rows[0]
+	// normalize_names, quote and escape
+	if r["full_name"] != `al"ice` {
+		t.Errorf("full_name = %v (row %v)", r["full_name"], r)
+	}
+	// null_str
+	if v, ok := r["note"]; !ok || v != nil {
+		t.Errorf("note should be null: %v", r)
+	}
+	// date_format and timestamp_format
+	if !strings.HasPrefix(r["born"].(string), "2026-03-04") || !strings.HasPrefix(r["seen"].(string), "2026-03-04") {
+		t.Errorf("date parsing: %v", r)
+	}
+	// decimal_separator
+	if r["score"] != 1.5 {
+		t.Errorf("score = %v", r["score"])
+	}
+	// filename
+	if !strings.HasSuffix(r["filename"].(string), "all.csv") {
+		t.Errorf("filename = %v", r["filename"])
+	}
+	// null_padding
+	if rows[1]["missing"] != nil {
+		t.Errorf("short row not padded: %v", rows[1])
+	}
+}
+
+// force_not_null: a value of the listed columns which matches null_str is kept as an empty value.
+// The plugin SDK writes the option as force_not_null=a,b: DuckDB takes a list
+func Test_RawFileConverter_ForceNotNull(t *testing.T) {
+	dir := t.TempDir()
+	path := writeTestFile(t, dir, "f.csv", "a,b,c\n,,\n")
+	d := &formats.Delimited{ForceNotNull: &[]string{"a", "c"}}
+	raw := &events.RawFile{Path: path, FormatType: "delimited", ReadOptions: d.GetCsvOpts()}
+	rows, _, err := convertForTest(t, raw, &schema.TableSchema{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0]["a"] != "" || rows[0]["b"] != nil || rows[0]["c"] != "" {
+		t.Errorf("force_not_null: %v", rows[0])
+	}
+}
+
+// both options of the JSONL format
+func Test_RawFileConverter_EveryJsonlOption(t *testing.T) {
+	dir := t.TempDir()
+	path := writeTestFile(t, dir, "a.jsonl", `{"id": 1, "when": "04/03/2026"}`+"\n"+`{"id": 2, "when": "05/03/2026"}`+"\n")
+	j := &formats.JsonLines{SampleSize: ptr(-1), DateFormat: ptr("%d/%m/%Y")}
+	raw := &events.RawFile{Path: path, FormatType: "jsonl", ReadOptions: j.GetReadJsonOpts()}
+	rows, n, err := convertForTest(t, raw, &schema.TableSchema{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 || !strings.HasPrefix(rows[0]["when"].(string), "2026-03-04") {
+		t.Errorf("date_format not applied: %v", rows)
+	}
+}
+
+func Test_normaliseCsvReadOption(t *testing.T) {
+	tests := map[string]string{
+		"date_format='%d/%m/%Y'": "dateformat='%d/%m/%Y'",
+		"timestamp_format='%Y'":  "timestampformat='%Y'",
+		"null_str='NULL'":        "nullstr='NULL'",
+		"force_not_null=a,b":     "force_not_null=['a', 'b']",
+		"force_not_null=it's":    "force_not_null=['it''s']",
+		"force_not_null=['a']":   "force_not_null=['a']",
+		"delim=','":              "delim=','",
+		"header=true":            "header=true",
+		"no equals sign":         "no equals sign",
+	}
+	for in, want := range tests {
+		if got := normaliseCsvReadOption(in); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
 }

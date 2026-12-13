@@ -89,3 +89,22 @@ func Test_handleRawFileChunk_unreadableFile(t *testing.T) {
 		t.Errorf("a failed file has no rows: %d", got)
 	}
 }
+
+// a cancelled collection still converts the raw files it has received: the plugin has already saved its collection
+// state past them, so a dropped file is never collected again
+func Test_handleRawFileChunk_convertsAfterCancel(t *testing.T) {
+	c := newRawFileTestCollector(t, true)
+	raw := filepath.Join(t.TempDir(), "in.csv")
+	if err := os.WriteFile(raw, []byte("Name\nalice\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	ev := events.NewRawFileChunkEvent("exec1", 0, &events.RawFile{Path: raw, FormatType: "delimited", ReadOptions: []string{"header=true"}})
+	if err := c.handleRawFileChunk(ctx, ev); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(c.sourcePath, table.ExecutionIdToJsonlFileName("exec1", 0))); err != nil {
+		t.Fatalf("the chunk was not converted: %v", err)
+	}
+}
