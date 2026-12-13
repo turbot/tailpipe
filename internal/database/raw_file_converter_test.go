@@ -274,7 +274,7 @@ func Test_RawFileConverter_EveryDelimitedOption(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n != 3 || len(rows) != 3 {
-		t.Fatalf("want 2 rows, got count %d rows %v", n, rows)
+		t.Fatalf("want 3 rows, got count %d rows %v", n, rows)
 	}
 	r := rows[0]
 	// normalize_names, quote and escape

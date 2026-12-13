@@ -548,7 +548,7 @@ func (c *Collector) prepareForRawFiles() error {
 // ready for the parquet convertor. The raw file is never changed or removed: it may be the user's own file.
 func (c *Collector) handleRawFileChunk(ctx context.Context, ev *events.Chunk) error {
 	if c.rawFileSchema == nil {
-		return fmt.Errorf("the plugin sent a raw file for table '%s', which is not a CSV or JSONL table", c.partition.TableName)
+		return fmt.Errorf("raw file for table '%s' arrived before the table was set up for raw files", c.partition.TableName)
 	}
 	if c.rawFileConverter == nil {
 		converter, err := database.NewRawFileConverter(c.collectionTempDir)

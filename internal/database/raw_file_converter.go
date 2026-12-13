@@ -139,8 +139,9 @@ func getReadRawFileSql(raw *events.RawFile) (string, error) {
 		return "", fmt.Errorf("cannot convert %s: the plugin sent no file path", displayName(raw))
 	}
 
-	// the read options are DuckDB named parameters, written by the plugin as name=value: they are passed on as they
-	// are, but each must start with a name, so that what we put into the query is a list of parameters
+	// the read options are DuckDB named parameters, written by the plugin as name=value. Each must start with a name,
+	// so that what we put into the query is a list of parameters. The names of some CSV options, and the value of
+	// force_not_null, are rewritten for the DuckDB in this CLI (see normaliseCsvReadOption)
 	var readOptions []string
 	for _, opt := range raw.ReadOptions {
 		if !readOptionNameRegex.MatchString(opt) {
