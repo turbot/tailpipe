@@ -18,7 +18,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/turbot/go-kit v1.3.1
 	github.com/turbot/pipe-fittings/v2 v2.12.0
-	github.com/turbot/tailpipe-plugin-sdk v0.10.0
+	github.com/turbot/tailpipe-plugin-sdk v0.11.0
 	github.com/zclconf/go-cty v1.20.0
 	golang.org/x/exp v0.0.0-20261119141654-b15d094f3610
 )
