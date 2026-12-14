@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/turbot/pipe-fittings/v2/versionfile"
+	"github.com/turbot/tailpipe/internal/constants"
 )
 
 func TestCorePluginSatisfiesConstraint(t *testing.T) {
@@ -72,6 +73,35 @@ func TestCorePluginSatisfiesConstraint(t *testing.T) {
 			}
 			if action != tt.wantAction {
 				t.Errorf("action = %q, want %q", action, tt.wantAction)
+			}
+		})
+	}
+}
+
+// The minimum core version is the first static, pure-Go core: an older, DuckDB-linked core is updated.
+func TestCorePluginMinimumVersion(t *testing.T) {
+	const fullName = "hub.tailpipe.io/plugins/turbot/core@latest"
+	constraint := constants.CorePluginRequiredVersionConstraint()
+
+	tests := []struct {
+		version       string
+		wantSatisfied bool
+		wantAction    string
+	}{
+		{"0.2.11", false, "Updating"},
+		{"0.2.10", false, "Updating"},
+		{"0.3.0", true, ""},
+		{"0.3.1", true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.version, func(t *testing.T) {
+			pv := &versionfile.PluginVersionFile{Plugins: map[string]*versionfile.InstalledVersion{fullName: {Version: tt.version}}}
+			satisfied, action, err := corePluginSatisfiesConstraint(pv, fullName, constraint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if satisfied != tt.wantSatisfied || action != tt.wantAction {
+				t.Fatalf("got (%v, %q), want (%v, %q)", satisfied, action, tt.wantSatisfied, tt.wantAction)
 			}
 		})
 	}
