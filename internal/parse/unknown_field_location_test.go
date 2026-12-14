@@ -51,7 +51,8 @@ partition "aws_alb_connection_log" "logs" {
 }
 `
 
-// loadForPlugin loads the config and returns what tailpipe would send a plugin for the source and the connection
+// loadForPlugin loads the config and returns what tailpipe would send a plugin for the source and the connection (nil if
+// the source has none)
 func loadForPlugin(t *testing.T, configText string) (source, connection *proto.ConfigData) {
 	t.Helper()
 	dir := t.TempDir()
@@ -73,8 +74,11 @@ func loadForPlugin(t *testing.T, configText string) (source, connection *proto.C
 		t.Fatalf("failed to load the config: %v", ew.Error)
 	}
 	partition := cfg.Partitions["aws_alb_connection_log.logs"]
-	if partition == nil || partition.Source.Connection == nil {
-		t.Fatalf("the partition or its connection was not loaded: %+v", cfg.Partitions)
+	if partition == nil {
+		t.Fatalf("the partition was not loaded: %+v", cfg.Partitions)
+	}
+	if partition.Source.Connection == nil {
+		return partition.Source.ToProto(), nil
 	}
 	return partition.Source.ToProto(), partition.Source.Connection.ToProto()
 }
@@ -161,4 +165,59 @@ func TestConnectionWithoutAttributesKeepsItsDeclRange(t *testing.T) {
 	if connection.Range == nil || connection.Range.Start.Line != 1 {
 		t.Errorf("range = %+v, want the block's, starting on line 1", connection.Range)
 	}
+}
+
+// a block written on one line holds its own opening and closing: the plugin must be sent only the field in it
+func TestOneLineBlocks(t *testing.T) {
+	t.Run("a valid connection", func(t *testing.T) {
+		text := `connection "aws" "primary" { profile = "primary" }
+
+partition "aws_alb_connection_log" "logs" {
+  source "aws_s3_bucket" {
+    connection = connection.aws.primary
+    bucket     = "my-bucket"
+  }
+}
+`
+		_, connection := loadForPlugin(t, text)
+		if err := parseConnection(connection); err != nil {
+			t.Errorf("a valid connection was reported: %v", err)
+		}
+	})
+	t.Run("an unknown connection field", func(t *testing.T) {
+		text := `connection "aws" "primary" { profile2 = "primary" }
+
+partition "aws_alb_connection_log" "logs" {
+  source "aws_s3_bucket" {
+    connection = connection.aws.primary
+  }
+}
+`
+		_, connection := loadForPlugin(t, text)
+		want := fmt.Sprintf(":1,%d-%d)", strings.Index(text, "profile2")+1, strings.Index(text, "profile2")+1+len("profile2"))
+		if err := parseConnection(connection); err == nil || !strings.Contains(err.Error(), `"profile2"`) || !strings.Contains(err.Error(), want) {
+			t.Errorf("connection error = %v, want one naming profile2, ending %s", err, want)
+		}
+	})
+	t.Run("a valid source", func(t *testing.T) {
+		text := `partition "aws_alb_connection_log" "logs" {
+  source "aws_s3_bucket" { bucket = "my-bucket" }
+}
+`
+		source, _ := loadForPlugin(t, text)
+		if err := parseSource(source); err != nil {
+			t.Errorf("a valid source was reported: %v", err)
+		}
+	})
+	t.Run("an unknown source field", func(t *testing.T) {
+		text := `partition "aws_alb_connection_log" "logs" {
+  source "aws_s3_bucket" { bucketz = "my-bucket" }
+}
+`
+		source, _ := loadForPlugin(t, text)
+		want := fmt.Sprintf(":2,%d-%d)", strings.Index(text, "bucketz")-strings.Index(text, "  source")+1, strings.Index(text, "bucketz")-strings.Index(text, "  source")+1+len("bucketz"))
+		if err := parseSource(source); err == nil || !strings.Contains(err.Error(), `"bucketz"`) || !strings.Contains(err.Error(), want) {
+			t.Errorf("source error = %v, want one naming bucketz, ending %s", err, want)
+		}
+	})
 }

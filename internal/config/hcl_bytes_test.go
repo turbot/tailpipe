@@ -2,6 +2,7 @@ package config
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/hcl/v2"
@@ -122,5 +123,32 @@ func TestHclBytesForLineRanges_ParsedPositionsMatchTheFile(t *testing.T) {
 	}
 	if len(body.Blocks) != 1 || body.Blocks[0].TypeRange.Start.Line != 11 {
 		t.Errorf("extra block is not at line 11: %+v", body.Blocks)
+	}
+}
+
+// the block on a line is not part of the field: the plugin cannot parse it as one
+func TestHclBytesForLineRanges_OneLineBlock(t *testing.T) {
+	source := []byte("connection \"aws\" \"dev\" { profile = \"dev\" }\n" +
+		"connection \"aws\" \"x\" { profile = \"x\" } # comment\n" +
+		"source \"file\" { pat = `a%{DATA:b}` }\n")
+	r := func(line, startCol, endCol int) hcl.Range {
+		return hcl.Range{Filename: "c.tpc", Start: hcl.Pos{Line: line, Column: startCol}, End: hcl.Pos{Line: line, Column: endCol}}
+	}
+	tests := []struct {
+		name  string
+		rng   hcl.Range
+		wantH string
+	}{
+		{name: "the opening and closing are dropped, the field keeps its column", rng: r(1, 26, 41), wantH: strings.Repeat(" ", 25) + "profile = \"dev\"\n"},
+		{name: "a comment after the closing is dropped", rng: r(2, 24, 37), wantH: strings.Repeat(" ", 23) + "profile = \"x\"\n"},
+		{name: "an end column the raw line does not reach (an escaped value) still drops the closing", rng: r(3, 17, 60), wantH: strings.Repeat(" ", 16) + "pat = `a%{DATA:b}`\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := HclBytesForLineRanges(source, []hcl.Range{tt.rng})
+			if string(got.Hcl) != tt.wantH {
+				t.Errorf("hcl = %q, want %q", got.Hcl, tt.wantH)
+			}
+		})
 	}
 }
