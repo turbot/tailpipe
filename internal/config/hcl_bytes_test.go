@@ -169,10 +169,8 @@ func TestHclBytesForLineRanges_OneLineBlock(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := HclBytesForLineRanges(source, []hcl.Range{attributeRange(t, source, tt.attr)})
-			// a field takes the lines it is on, so the first lines before it are blank
-			gotHcl := strings.TrimLeft(string(got.Hcl), "\n")
-			if gotHcl != tt.want {
-				t.Errorf("hcl = %q, want %q", gotHcl, tt.want)
+			if string(got.Hcl) != tt.want {
+				t.Errorf("hcl = %q, want %q", got.Hcl, tt.want)
 			}
 			// what the plugin parses is the field alone
 			file, diags := hclsyntax.ParseConfig(got.Hcl, "c.tpc", got.Range.Start.HclPos())
