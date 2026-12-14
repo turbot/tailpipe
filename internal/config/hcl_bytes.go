@@ -20,19 +20,25 @@ func (h *HclBytes) String() string {
 }
 
 // HclBytesForLineRanges extracts the full lines covered by the given ranges from a source HCL byte buffer,
-// so the HCL can be passed to a plugin to parse.
+// so the HCL can be passed to a plugin to parse. The ranges are those of the parsed file, so sourceHcl must be
+// the data it was parsed from.
 //
 // The plugin parses the bytes as if they started at Range.Start, and reports a problem (for example an unknown field)
 // at the position it finds in them. So each line keeps the line number it has in the file: a line which is not
 // covered by a range, between two which are, is blank, and the ranges may be given in any order.
 // Range.Start is the start of the first line, so a column is the file's column too.
 //
-// We take full lines, rather than the bytes of a range, in case an attribute value was a grok() function call,
-// meaning it has been escaped, so the byte range does not match the raw hcl file data. The exception is a range
-// inside a block written on one line (`connection "aws" "dev" { profile = "dev" }`): its line holds the block's own
-// opening and closing, which the plugin cannot parse as a field, so only the range's part of the line is kept.
+// We take full lines so that a multi-line value (a heredoc, say) is kept whole. The exception is a range which shares
+// its first or last line with the opening or closing of a block written on one line
+// (`connection "aws" "dev" { profile = "dev" }`): the plugin cannot parse those as a field, so only the range's part
+// of the line is kept.
 func HclBytesForLineRanges(sourceHcl []byte, ranges []hcl.Range) *HclBytes {
 	lines := strings.Split(string(sourceHcl), "\n")
+	// the byte offset each line starts at
+	lineStarts := make([]int, len(lines))
+	for i := 1; i < len(lines); i++ {
+		lineStarts[i] = lineStarts[i-1] + len(lines[i-1]) + 1
+	}
 
 	// the lines to keep, and the file the first of them is in
 	keep := make(map[int]string)
@@ -45,11 +51,11 @@ func HclBytesForLineRanges(sourceHcl []byte, ranges []hcl.Range) *HclBytes {
 		}
 		end := min(r.End.Line, len(lines))
 		for l := r.Start.Line; l <= end; l++ {
-			keep[l] = lines[l-1]
+			if _, ok := keep[l]; !ok {
+				keep[l] = lines[l-1]
+			}
 		}
-		if r.Start.Line == r.End.Line {
-			keep[r.Start.Line] = withoutOneLineBlock(lines[r.Start.Line-1], r)
-		}
+		keep[r.Start.Line], keep[end] = withoutBlockEdges(keep[r.Start.Line], lineStarts[r.Start.Line-1], keep[end], lineStarts[end-1], r)
 		if first == 0 || r.Start.Line < first {
 			first = r.Start.Line
 			filename = r.Filename
@@ -58,16 +64,6 @@ func HclBytesForLineRanges(sourceHcl []byte, ranges []hcl.Range) *HclBytes {
 	}
 	if first == 0 {
 		return &HclBytes{Hcl: []byte{}}
-	}
-
-	// the byte offset of the start of the first line, and of the last line
-	firstByte := 0
-	for _, line := range lines[:first-1] {
-		firstByte += len(line) + 1
-	}
-	lastByte := firstByte
-	for _, line := range lines[first-1 : last-1] {
-		lastByte += len(line) + 1
 	}
 
 	kept := make([]string, 0, last-first+1)
@@ -91,29 +87,29 @@ func HclBytesForLineRanges(sourceHcl []byte, ranges []hcl.Range) *HclBytes {
 		Hcl: hclForRange,
 		Range: hclhelpers.NewRange(hcl.Range{
 			Filename: filename,
-			Start:    hcl.Pos{Line: first, Column: 1, Byte: firstByte},
-			End:      hcl.Pos{Line: last, Column: utf8.RuneCountInString(lastLine) + 1, Byte: lastByte + len(lastLine)},
+			Start:    hcl.Pos{Line: first, Column: 1, Byte: lineStarts[first-1]},
+			End:      hcl.Pos{Line: last, Column: utf8.RuneCountInString(lastLine) + 1, Byte: lineStarts[last-1] + len(lastLine)},
 		}),
 	}
 }
 
-// withoutOneLineBlock returns the line of a range which is within a block written on one line, without the
-// block's opening before the range (blanked, so the range keeps its column) and its closing brace after it.
-// Any other line is returned as it is.
-func withoutOneLineBlock(line string, r hcl.Range) string {
-	runes := []rune(line)
-	start := r.Start.Column - 1
-	if start <= 0 || start > len(runes) || strings.TrimSpace(string(runes[:start])) == "" {
-		// the line begins with the range: it is not in a block on one line
-		return line
+// withoutBlockEdges returns the first and last line of a range (the same line, when it is on one), each starting at the
+// given byte offset, without the opening of a block which is before the range on its first line (blanked, so the
+// range keeps its column), or the closing brace of one which is after it on its last line.
+// A line the range shares with nothing else is returned as it is.
+func withoutBlockEdges(first string, firstStart int, last string, lastStart int, r hcl.Range) (string, string) {
+	// the last line first: when it is the first too, the offsets of the first are then still those of the line
+	if end := r.End.Byte - lastStart; end >= 0 && end <= len(last) && strings.HasPrefix(strings.TrimSpace(last[end:]), "}") {
+		last = last[:end]
+		if r.Start.Line == r.End.Line {
+			first = last
+		}
 	}
-	body := runes[start:]
-	// the closing brace follows the range. The range's end column is the one the parser saw: if its value was
-	// escaped it may be past the end of the raw line, so then look for the brace at the end of the line instead
-	if end := r.End.Column - 1; end >= start && end <= len(runes) && strings.HasPrefix(strings.TrimSpace(string(runes[end:])), "}") {
-		body = runes[start:end]
-	} else if withoutBrace := []rune(strings.TrimRight(strings.TrimSuffix(strings.TrimRight(line, " \t\r"), "}"), " \t")); end > len(runes) && len(withoutBrace) >= start {
-		body = withoutBrace[start:]
+	if start := r.Start.Byte - firstStart; start > 0 && start <= len(first) && strings.TrimSpace(first[:start]) != "" {
+		first = strings.Repeat(" ", r.Start.Column-1) + first[start:]
+		if r.Start.Line == r.End.Line {
+			last = first
+		}
 	}
-	return strings.Repeat(" ", start) + string(body)
+	return first, last
 }

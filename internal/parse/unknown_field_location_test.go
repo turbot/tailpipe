@@ -209,6 +209,13 @@ partition "aws_alb_connection_log" "logs" {
 			t.Errorf("a valid source was reported: %v", err)
 		}
 	})
+	t.Run("a valid source with a grok value", func(t *testing.T) {
+		text := "partition \"aws_alb_connection_log\" \"logs\" {\n  source \"aws_s3_bucket\" { file_layout = `flaws_%{DATA:id}.json.gz` }\n}\n"
+		source, _ := loadForPlugin(t, text)
+		if err := parseSource(source); err != nil {
+			t.Errorf("a valid source was reported: %v", err)
+		}
+	})
 	t.Run("an unknown source field", func(t *testing.T) {
 		text := `partition "aws_alb_connection_log" "logs" {
   source "aws_s3_bucket" { bucketz = "my-bucket" }

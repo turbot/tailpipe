@@ -126,28 +126,62 @@ func TestHclBytesForLineRanges_ParsedPositionsMatchTheFile(t *testing.T) {
 	}
 }
 
+// attributeRange parses the source and returns the range of the first attribute with the name, as the loader sees it
+func attributeRange(t *testing.T, source []byte, name string) hcl.Range {
+	t.Helper()
+	file, diags := hclsyntax.ParseConfig(source, "c.tpc", hcl.InitialPos)
+	if diags.HasErrors() {
+		t.Fatalf("failed to parse the source: %s", diags)
+	}
+	var found *hclsyntax.Attribute
+	for _, block := range file.Body.(*hclsyntax.Body).Blocks {
+		if a, ok := block.Body.Attributes[name]; ok {
+			found = a
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("no attribute %s in the source", name)
+	}
+	return found.Range()
+}
+
 // the block on a line is not part of the field: the plugin cannot parse it as one
 func TestHclBytesForLineRanges_OneLineBlock(t *testing.T) {
 	source := []byte("connection \"aws\" \"dev\" { profile = \"dev\" }\n" +
-		"connection \"aws\" \"x\" { profile = \"x\" } # comment\n" +
-		"source \"file\" { pat = `a%{DATA:b}` }\n")
-	r := func(line, startCol, endCol int) hcl.Range {
-		return hcl.Range{Filename: "c.tpc", Start: hcl.Pos{Line: line, Column: startCol}, End: hcl.Pos{Line: line, Column: endCol}}
-	}
+		"connection \"aws\" \"x\" { fmt = \"x\" } # comment\n" +
+		"connection \"aws\" \"x\\tab\" {\tpat = \"a%%{DATA:b}\"\t}\n" +
+		"connection \"aws\" \"de\u0301v\" { accent = \"dev\" }\n" +
+		"connection \"aws\" \"emoji\" { /* \U0001F44D\U0001F3FD */ emoji = \"dev\" }\n" +
+		"connection \"aws\" \"many\" { many = [\n  \"a\",\n  \"b\",\n] }\n")
 	tests := []struct {
-		name  string
-		rng   hcl.Range
-		wantH string
+		name string
+		attr string
+		want string
 	}{
-		{name: "the opening and closing are dropped, the field keeps its column", rng: r(1, 26, 41), wantH: strings.Repeat(" ", 25) + "profile = \"dev\"\n"},
-		{name: "a comment after the closing is dropped", rng: r(2, 24, 37), wantH: strings.Repeat(" ", 23) + "profile = \"x\"\n"},
-		{name: "an end column the raw line does not reach (an escaped value) still drops the closing", rng: r(3, 17, 60), wantH: strings.Repeat(" ", 16) + "pat = `a%{DATA:b}`\n"},
+		{name: "the opening and closing are dropped, the field keeps its column", attr: "profile", want: strings.Repeat(" ", 25) + "profile = \"dev\"\n"},
+		{name: "a comment after the closing is dropped", attr: "fmt", want: strings.Repeat(" ", 23) + "fmt = \"x\"\n"},
+		{name: "tabs and an escaped value with braces", attr: "pat", want: strings.Repeat(" ", 27) + "pat = \"a%%{DATA:b}\"\n"},
+		{name: "a character of more than one rune before the field", attr: "accent", want: strings.Repeat(" ", 25) + "accent = \"dev\"\n"},
+		{name: "an emoji before the field", attr: "emoji", want: strings.Repeat(" ", 35) + "emoji = \"dev\"\n"},
+		{name: "a value of several lines", attr: "many", want: strings.Repeat(" ", 26) + "many = [\n  \"a\",\n  \"b\",\n]\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := HclBytesForLineRanges(source, []hcl.Range{tt.rng})
-			if string(got.Hcl) != tt.wantH {
-				t.Errorf("hcl = %q, want %q", got.Hcl, tt.wantH)
+			got := HclBytesForLineRanges(source, []hcl.Range{attributeRange(t, source, tt.attr)})
+			// a field takes the lines it is on, so the first lines before it are blank
+			gotHcl := strings.TrimLeft(string(got.Hcl), "\n")
+			if gotHcl != tt.want {
+				t.Errorf("hcl = %q, want %q", gotHcl, tt.want)
+			}
+			// what the plugin parses is the field alone
+			file, diags := hclsyntax.ParseConfig(got.Hcl, "c.tpc", got.Range.Start.HclPos())
+			if diags.HasErrors() {
+				t.Fatalf("the plugin could not parse the hcl: %s", diags)
+			}
+			body := file.Body.(*hclsyntax.Body)
+			if len(body.Blocks) != 0 || len(body.Attributes) != 1 || body.Attributes[tt.attr] == nil {
+				t.Errorf("the plugin reads %d attributes and %d blocks, want only %s", len(body.Attributes), len(body.Blocks), tt.attr)
 			}
 		})
 	}
