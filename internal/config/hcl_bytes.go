@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/turbot/pipe-fittings/v2/hclhelpers"
@@ -18,67 +19,75 @@ func (h *HclBytes) String() string {
 	return fmt.Sprintf("HclBytes{Hcl: %s, Range: %s}", h.Hcl, h.Range)
 }
 
-// HclBytesForLines extracts the HCL bytes for a given range from a source HCL byte buffer,
-// ensuring that it includes full lines rather than using byte-based slicing.
-func HclBytesForLines(sourceHcl []byte, r hcl.Range) *HclBytes {
-	// Convert HCL bytes to a string and split into lines.
+// HclBytesForLineRanges extracts the full lines covered by the given ranges from a source HCL byte buffer,
+// so the HCL can be passed to a plugin to parse.
+//
+// The plugin parses the bytes as if they started at Range.Start, and reports a problem (for example an unknown field)
+// at the position it finds in them. So each line keeps the line number it has in the file: a line which is not
+// covered by a range, between two which are, is blank, and the ranges may be given in any order.
+// Range.Start is the start of the first line, so a column is the file's column too.
+//
+// We take full lines, rather than the bytes of a range, in case an attribute value was a grok() function call,
+// meaning it has been escaped, so the byte range does not match the raw hcl file data.
+func HclBytesForLineRanges(sourceHcl []byte, ranges []hcl.Range) *HclBytes {
 	lines := strings.Split(string(sourceHcl), "\n")
 
-	// Ensure the range is within bounds.
-	if r.Start.Line < 1 || r.Start.Line > len(lines) || r.End.Line < 1 {
-		return &HclBytes{Hcl: []byte{}, Range: hclhelpers.NewRange(r)}
+	// the lines to keep, and the file the first of them is in
+	keep := make(map[int]struct{})
+	var filename string
+	first, last := 0, 0
+	for _, r := range ranges {
+		// skip a range which is not in the file
+		if r.Start.Line < 1 || r.Start.Line > len(lines) || r.End.Line < r.Start.Line {
+			continue
+		}
+		end := min(r.End.Line, len(lines))
+		for l := r.Start.Line; l <= end; l++ {
+			keep[l] = struct{}{}
+		}
+		if first == 0 || r.Start.Line < first {
+			first = r.Start.Line
+			filename = r.Filename
+		}
+		last = max(last, end)
+	}
+	if first == 0 {
+		return &HclBytes{Hcl: []byte{}}
 	}
 
-	// Extract full lines from the start to end line (inclusive).
-	extractedLines := lines[r.Start.Line-1 : r.End.Line]
+	// the byte offset of the start of the first line, and of the last line
+	firstByte := 0
+	for _, line := range lines[:first-1] {
+		firstByte += len(line) + 1
+	}
+	lastByte := firstByte
+	for _, line := range lines[first-1 : last-1] {
+		lastByte += len(line) + 1
+	}
 
-	// Reconstruct the HCL snippet from the extracted lines, ensuring a trailing newline.
-	hclForRange := []byte(strings.Join(extractedLines, "\n") + "\n")
+	kept := make([]string, 0, last-first+1)
+	for l := first; l <= last; l++ {
+		if _, ok := keep[l]; ok {
+			kept = append(kept, lines[l-1])
+		} else {
+			kept = append(kept, "")
+		}
+	}
+	// ensure a trailing newline
+	hclForRange := []byte(strings.Join(kept, "\n") + "\n")
 
 	// TACTICAL FIX: If the HCL snippet ends with "EOT", add an extra newline to prevent parser errors.
 	if strings.HasSuffix(strings.TrimSpace(string(hclForRange)), "EOT") {
 		hclForRange = append(hclForRange, '\n')
 	}
 
+	lastLine := lines[last-1]
 	return &HclBytes{
-		Hcl:   hclForRange,
-		Range: hclhelpers.NewRange(r),
-	}
-}
-
-// HclBytesForRange extracts the HCL bytes for a given range from a source HCL byte buffer
-// This is used to extract the HCL for a unknown attributes so we can pass it to a plugin to parse
-func HclBytesForRange(sourceHcl []byte, r hcl.Range) *HclBytes {
-	//  get the bytes for the attribute (note: clone the byte buffer)
-	hclForRange := append([]byte{}, sourceHcl[r.Start.Byte:r.End.Byte]...)
-
-	// TACTICAL: if the HCL ends with "EOT" we need to add a newline to ensure the HCL parser doesn't fail
-	// with the error "Unterminated template string; No closing marker was found for the string."
-	if strings.HasSuffix(string(hclForRange), "EOT") {
-		hclForRange = append(hclForRange, '\n')
-	}
-	return &HclBytes{
-		Hcl:   hclForRange,
-		Range: hclhelpers.NewRange(r),
-	}
-}
-
-func (h *HclBytes) Merge(other *HclBytes) {
-	if len(h.Hcl) == 0 {
-		h.Hcl = other.Hcl
-		h.Range = other.Range
-		return
-	}
-
-	// Append a newline and the new HCL content
-	h.Hcl = append(h.Hcl, '\n')
-	h.Hcl = append(h.Hcl, other.Hcl...)
-
-	// update the range to encompass the new range
-	if other.Range.Start.Byte < h.Range.Start.Byte {
-		h.Range.Start = other.Range.Start
-	}
-	if other.Range.End.Byte > h.Range.End.Byte {
-		h.Range.End = other.Range.End
+		Hcl: hclForRange,
+		Range: hclhelpers.NewRange(hcl.Range{
+			Filename: filename,
+			Start:    hcl.Pos{Line: first, Column: 1, Byte: firstByte},
+			End:      hcl.Pos{Line: last, Column: utf8.RuneCountInString(lastLine) + 1, Byte: lastByte + len(lastLine)},
+		}),
 	}
 }

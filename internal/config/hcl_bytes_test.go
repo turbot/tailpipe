@@ -1,125 +1,126 @@
 package config
 
 import (
-	"github.com/hashicorp/hcl/v2"
-	"github.com/turbot/pipe-fittings/v2/hclhelpers"
 	"reflect"
 	"testing"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/turbot/pipe-fittings/v2/hclhelpers"
 )
 
-// Test for extracting HCL based on line range
-func TestHclBytesForLines(t *testing.T) {
-	type args struct {
-		sourceHcl []byte
-		r         hcl.Range
-	}
+const hclBytesTestSource = `partition "t" "p" {
+  source "file" {
+    format = format.delimited.f
 
-	source := []byte(`resource "aws_s3_bucket" "my_bucket" {
-  bucket = "my-bucket-name"
-  acl    = "private"
+    paths       = ["a"]
+    # a comment
+    file_layout = "b"
+    bad         = <<EOT
+one
+EOT
+    extra {
+      x = 1
+    }
+  }
+}
+`
+
+func lineRange(start, end int) hcl.Range {
+	return hcl.Range{Filename: "c.tpc", Start: hcl.Pos{Line: start, Column: 5}, End: hcl.Pos{Line: end, Column: 9}}
 }
 
-output "bucket_name" {
-  value = aws_s3_bucket.my_bucket.bucket
-}
-`)
-
+func TestHclBytesForLineRanges(t *testing.T) {
 	tests := []struct {
-		name string
-		args args
-		want *HclBytes
+		name   string
+		ranges []hcl.Range
+		want   *HclBytes
 	}{
 		{
-			name: "Extract single line",
-			args: args{
-				sourceHcl: source,
-				r: hcl.Range{
-					Start: hcl.Pos{Line: 2},
-					End:   hcl.Pos{Line: 2},
-				},
-			},
+			name:   "a single line",
+			ranges: []hcl.Range{lineRange(5, 5)},
 			want: &HclBytes{
-				Hcl:   []byte("  bucket = \"my-bucket-name\"\n"),
-				Range: hclhelpers.NewRange(hcl.Range{Start: hcl.Pos{Line: 2}, End: hcl.Pos{Line: 2}}),
+				Hcl:   []byte("    paths       = [\"a\"]\n"),
+				Range: hclhelpers.NewRange(hcl.Range{Filename: "c.tpc", Start: hcl.Pos{Line: 5, Column: 1, Byte: 71}, End: hcl.Pos{Line: 5, Column: 24, Byte: 94}}),
 			},
 		},
 		{
-			name: "Extract multiple lines",
-			args: args{
-				sourceHcl: source,
-				r: hcl.Range{
-					Start: hcl.Pos{Line: 2},
-					End:   hcl.Pos{Line: 3},
-				},
-			},
+			name:   "lines between the ranges stay in place, blank",
+			ranges: []hcl.Range{lineRange(5, 5), lineRange(7, 7)},
 			want: &HclBytes{
-				Hcl: []byte(`  bucket = "my-bucket-name"
-  acl    = "private"
-`),
-				Range: hclhelpers.NewRange(hcl.Range{Start: hcl.Pos{Line: 2}, End: hcl.Pos{Line: 3}}),
+				Hcl:   []byte("    paths       = [\"a\"]\n\n    file_layout = \"b\"\n"),
+				Range: hclhelpers.NewRange(hcl.Range{Filename: "c.tpc", Start: hcl.Pos{Line: 5, Column: 1, Byte: 71}, End: hcl.Pos{Line: 7, Column: 22, Byte: 132}}),
 			},
 		},
+		{
+			name:   "the order of the ranges does not matter",
+			ranges: []hcl.Range{lineRange(7, 7), lineRange(5, 5)},
+			want: &HclBytes{
+				Hcl:   []byte("    paths       = [\"a\"]\n\n    file_layout = \"b\"\n"),
+				Range: hclhelpers.NewRange(hcl.Range{Filename: "c.tpc", Start: hcl.Pos{Line: 5, Column: 1, Byte: 71}, End: hcl.Pos{Line: 7, Column: 22, Byte: 132}}),
+			},
+		},
+		{
+			name:   "a multi-line range",
+			ranges: []hcl.Range{lineRange(11, 13)},
+			want: &HclBytes{
+				Hcl:   []byte("    extra {\n      x = 1\n    }\n"),
+				Range: hclhelpers.NewRange(hcl.Range{Filename: "c.tpc", Start: hcl.Pos{Line: 11, Column: 1, Byte: 165}, End: hcl.Pos{Line: 13, Column: 6, Byte: 194}}),
+			},
+		},
+		{
+			name:   "a heredoc ends with an extra newline for the parser",
+			ranges: []hcl.Range{lineRange(8, 10)},
+			want: &HclBytes{
+				Hcl:   []byte("    bad         = <<EOT\none\nEOT\n\n"),
+				Range: hclhelpers.NewRange(hcl.Range{Filename: "c.tpc", Start: hcl.Pos{Line: 8, Column: 1, Byte: 133}, End: hcl.Pos{Line: 10, Column: 4, Byte: 164}}),
+			},
+		},
+		{
+			name:   "a range outside the file is skipped",
+			ranges: []hcl.Range{lineRange(5, 5), lineRange(99, 99), lineRange(0, 0)},
+			want: &HclBytes{
+				Hcl:   []byte("    paths       = [\"a\"]\n"),
+				Range: hclhelpers.NewRange(hcl.Range{Filename: "c.tpc", Start: hcl.Pos{Line: 5, Column: 1, Byte: 71}, End: hcl.Pos{Line: 5, Column: 24, Byte: 94}}),
+			},
+		},
+		{
+			name:   "no range in the file is no hcl",
+			ranges: []hcl.Range{lineRange(99, 99)},
+			want:   &HclBytes{Hcl: []byte{}},
+		},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := HclBytesForLines(tt.args.sourceHcl, tt.args.r)
+			got := HclBytesForLineRanges([]byte(hclBytesTestSource), tt.ranges)
 			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("HclBytesForRange() = \n%q, want \n%q", got.Hcl, tt.want.Hcl)
+				t.Errorf("HclBytesForLineRanges() = \n%q %s, want \n%q %s", got.Hcl, got.Range, tt.want.Hcl, tt.want.Range)
 			}
 		})
 	}
 }
 
-// Test for merging HCL byte ranges
-func TestHclBytes_Merge(t *testing.T) {
-	type args struct {
-		b     *HclBytes
-		other *HclBytes
+// the hcl is parsed from its range's start, so every attribute must be found where it is in the file
+func TestHclBytesForLineRanges_ParsedPositionsMatchTheFile(t *testing.T) {
+	// a comment, a blank line and a heredoc between the attributes must not move any of them
+	got := HclBytesForLineRanges([]byte(hclBytesTestSource), []hcl.Range{lineRange(8, 10), lineRange(5, 5), lineRange(11, 13)})
+
+	file, diags := hclsyntax.ParseConfig(got.Hcl, "c.tpc", got.Range.Start.HclPos())
+	if diags.HasErrors() {
+		t.Fatalf("failed to parse the extracted hcl: %s", diags)
 	}
-	tests := []struct {
-		name string
-		args args
-		want *HclBytes
-	}{
-		{
-			name: "Merge adjacent blocks",
-
-			args: args{
-				b: &HclBytes{
-					Hcl: []byte(`resource "aws_s3_bucket" "my_bucket" {
-  bucket = "my-bucket-name"
-}`),
-					Range: hclhelpers.NewRange(hcl.Range{Start: hcl.Pos{Line: 1}, End: hcl.Pos{Line: 3}}),
-				},
-				other: &HclBytes{
-					Hcl: []byte(`
-output "bucket_name" {
-  value = aws_s3_bucket.my_bucket.bucket
-}`),
-					Range: hclhelpers.NewRange(hcl.Range{Start: hcl.Pos{Line: 4}, End: hcl.Pos{Line: 6, Byte: 100}}),
-				},
-			},
-			want: &HclBytes{
-				Hcl: []byte(`resource "aws_s3_bucket" "my_bucket" {
-  bucket = "my-bucket-name"
-}
-
-output "bucket_name" {
-  value = aws_s3_bucket.my_bucket.bucket
-}`),
-				Range: hclhelpers.NewRange(hcl.Range{Start: hcl.Pos{Line: 1}, End: hcl.Pos{Line: 6, Byte: 100}}),
-			},
-		},
+	body := file.Body.(*hclsyntax.Body)
+	for name, wantLine := range map[string]int{"paths": 5, "bad": 8} {
+		a := body.Attributes[name]
+		if a == nil {
+			t.Errorf("%s was not found", name)
+			continue
+		}
+		if a.NameRange.Start.Line != wantLine || a.NameRange.Start.Column != 5 {
+			t.Errorf("%s is at line %d column %d, want line %d column 5", name, a.NameRange.Start.Line, a.NameRange.Start.Column, wantLine)
+		}
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-
-			tt.args.b.Merge(tt.args.other)
-			if !reflect.DeepEqual(tt.args.b, tt.want) {
-				t.Errorf("Merge() = \n%s, want \n%s", tt.args.b, tt.want)
-			}
-		})
+	if len(body.Blocks) != 1 || body.Blocks[0].TypeRange.Start.Line != 11 {
+		t.Errorf("extra block is not at line 11: %+v", body.Blocks)
 	}
 }
