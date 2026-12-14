@@ -26,6 +26,16 @@ else
     exit 1
 fi
 
+# Install the core plugin and check it is there. On a fresh machine the first command above has installed the latest
+# core already, so this also fails if that install left no core plugin behind.
+/usr/local/bin/tailpipe plugin install core
+PLUGIN_LIST=$(/usr/local/bin/tailpipe plugin list --output json)
+echo "$PLUGIN_LIST"
+echo "$PLUGIN_LIST" | jq -e '.[] | select(.name | test("/turbot/core@"))' >/dev/null || {
+    echo "The core plugin is not installed"
+    exit 1
+}
+
 # Test plugin installation
 /usr/local/bin/tailpipe plugin install chaos # install chaos plugin for testing
 /usr/local/bin/tailpipe plugin list # verify plugin is installed
@@ -106,6 +116,52 @@ else
     echo "No data collected, skipping query tests..."
     echo "Available tables after collection attempt:"
     /usr/local/bin/tailpipe table list
+fi
+
+# Start the core plugin: collect a custom table from a CSV file with core's file source. This fails the script
+# if the core plugin cannot start on this system or Tailpipe cannot read the file.
+CSV_DIR=$(mktemp -d)
+cat > "$CSV_DIR/access_log.csv" << 'EOF'
+timestamp,ip_address,status_code
+2024-05-01T10:30:45Z,192.168.1.1,200
+2024-05-01T10:31:00Z,192.168.1.2,404
+2024-05-01T10:31:15Z,192.168.1.3,200
+EOF
+
+cat > "$CONFIG_DIR/smoke_csv.tpc" << EOF
+format "delimited" "smoke_csv" {
+  delimiter = ","
+  header    = true
+}
+
+table "smoke_csv" {
+  format = format.delimited.smoke_csv
+
+  column "tp_timestamp" {
+    source = "timestamp"
+  }
+
+  column "status_code" {
+    type = "integer"
+  }
+}
+
+partition "smoke_csv" "local" {
+  source "file" {
+    format      = format.delimited.smoke_csv
+    paths       = ["$CSV_DIR"]
+    file_layout = "access_log.csv"
+  }
+}
+EOF
+
+/usr/local/bin/tailpipe collect smoke_csv --from="2024-01-01" --progress=false
+
+CSV_COUNT=$(/usr/local/bin/tailpipe query "SELECT COUNT(*) as count FROM smoke_csv" --output json | jq -r '.rows[0].count')
+echo "CSV row count: $CSV_COUNT"
+if [ "$CSV_COUNT" != "3" ]; then
+    echo "Expected 3 rows collected from the CSV file, got: $CSV_COUNT"
+    exit 1
 fi
 
 # Test plugin show functionality
