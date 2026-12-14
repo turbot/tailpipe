@@ -25,7 +25,8 @@
   "releasePr": {
     "workflow": "shipyard-release.yml",
     "base": "main",
-    "via": "router"
+    "via": "router",
+    "autoMerge": true
   },
   "releasePrep": {
     "via": "router"

@@ -1,6 +1,6 @@
 name: "11 - Test: Acceptance"
 on:
-  # A pull request runs it through 01-ci.yaml.
+  # A pull request runs it through test-pr.yml.
   workflow_call:
   push:
     tags:
@@ -19,7 +19,9 @@ env:
 jobs:
   goreleaser:
     name: Build
-    runs-on: ubuntu-24.04-arm
+    # The Linux amd64 build runs on an amd64 machine, as in a release: the binary is built in the manylinux_2_28 image
+    # that .goreleaser.linux-amd64.yml names.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -59,6 +61,14 @@ jobs:
           cd tailpipe
           go clean -testcache
           go test -timeout 30s ./... -test.v
+
+      # The goreleaser version the release system installs.
+      - name: Install goreleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
 
       - name: Build
         run: |-

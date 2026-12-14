@@ -123,6 +123,8 @@ func (p *PluginManager) Collect(ctx context.Context, partition *config.Partition
 		ToTime:              timestamppb.New(toTime),
 		TempDirMaxMb:        viper.GetInt64(pconstants.ArgTempDirMaxMb),
 		Recollect:           &recollect,
+		// tell the plugin we convert CSV and JSONL files: it hands them over raw. A plugin on an older SDK ignores this
+		CliConvertsRawFiles: true,
 	}
 
 	if partition.Source.Connection != nil {
