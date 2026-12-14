@@ -1,3 +1,13 @@
+## [0.11.0] - 2026-12-14
+
+### What's new
+
+- CSV and JSONL tables on plugins built with the new SDK need this version of Tailpipe, which reads those files itself. (#760)
+
+### Improvements
+
+- Tailpipe's Linux binaries (amd64 and arm64) now need only glibc 2.28, so Tailpipe starts on RHEL 8 and Rocky Linux 8. (#759)
+
 ## [0.10.1] - 2026-12-11
 
 ### What's new
