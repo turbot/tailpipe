@@ -1,3 +1,9 @@
+## [0.12.0] - 2026-12-15
+
+- Tailpipe now requires core plugin v0.3.0 or later, which runs on older Linux such as RHEL 9, Amazon Linux 2023 and Ubuntu 22.04; an older core plugin is updated automatically. (#767)
+  - Update needs: core v0.3.0 stops `tailpipe collect` on unknown fields in source or format blocks (such as `pathz` for `paths`); correct them before updating.
+- `tailpipe collect` now names the right line in your config when a source or connection block has a field its type does not have, so a mistyped field name is easy to find and fix. (#768)
+
 ## [0.11.0] - 2026-12-14
 
 ### What's new
