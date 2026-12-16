@@ -289,6 +289,12 @@ func (w *Converter) addJobErrors(errorList ...error) {
 	w.statusFunc(atomic.LoadInt64(&w.rowCount), atomic.LoadInt64(&w.failedRowCount), errorList...)
 }
 
+// AddFailedRows reports rows which were not converted, because they were left out of a chunk before it was added
+// (see RawFileConverter.Convert). They are counted as failed rows, and the error is shown with the conversion's own
+func (w *Converter) AddFailedRows(err *ConversionError) {
+	w.addJobErrors(err)
+}
+
 // updateRowCount atomically increments the row count and calls the statusFunc
 func (w *Converter) updateRowCount(count int64) {
 	atomic.AddInt64(&w.rowCount, count)
