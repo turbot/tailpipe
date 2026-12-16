@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/turbot/pipe-fittings/v2/app_specific"
 	pplugin "github.com/turbot/pipe-fittings/v2/plugin"
 	"github.com/turbot/pipe-fittings/v2/versionfile"
 	"github.com/turbot/tailpipe/internal/config"
@@ -121,6 +122,10 @@ func TestFormatToProtoWithCoreInstalledByVersion(t *testing.T) {
 	}
 	prev := config.GlobalConfig
 	t.Cleanup(func() { config.GlobalConfig = prev })
+	// a plugin started by mistake must fail the test, not panic on an unset install dir
+	prevInstallDir := app_specific.InstallDir
+	app_specific.InstallDir = t.TempDir()
+	t.Cleanup(func() { app_specific.InstallDir = prevInstallDir })
 	config.GlobalConfig = config.NewTailpipeConfig()
 	config.GlobalConfig.PluginVersions = map[string]*versionfile.InstalledVersion{
 		constants.CorePluginFullName(): {Metadata: coreMetadata()},
