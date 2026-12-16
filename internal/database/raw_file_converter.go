@@ -102,9 +102,9 @@ func (c *RawFileConverter) Convert(ctx context.Context, raw *events.RawFile, tab
 	}
 	columns := strings.Split(columnsStr, ",")
 
-	// the types of the columns are needed to decide which a null_if value can be compared with
+	// the types of the columns decide which a null_if value can be compared with, and how the values of a column are checked
 	var columnTypes map[string]string
-	if hasNullIf(tableSchema) {
+	if tableSchema != nil {
 		if columnTypes, err = readTempDataColumnTypes(ctx, conn); err != nil {
 			return 0, nil, fmt.Errorf("failed to read the columns of %s: %w", displayName(raw), err)
 		}
@@ -258,12 +258,32 @@ type rawFileValueCheck struct {
 	columnType string
 	// the SQL of the value, with its null_if value already turned to null
 	valueSql string
+	// whether the value is read from a text column of the file (see stricterInvalidSql)
+	fromText bool
 }
 
 // invalidSql is the SQL which is true for a row whose value does not fit the type. A null never fails: a required
 // column is checked after, by the Converter
 func (c rawFileValueCheck) invalidSql() string {
-	return fmt.Sprintf("(%[1]s is not null and try_cast(%[1]s as %[2]s) is null)", c.valueSql, c.columnType)
+	invalid := fmt.Sprintf("try_cast(%s as %s) is null", c.valueSql, c.columnType)
+	if stricter := stricterInvalidSql(c.valueSql, c.columnType); c.fromText && stricter != "" {
+		invalid += " or " + stricter
+	}
+	return fmt.Sprintf("(%s is not null and (%s))", c.valueSql, invalid)
+}
+
+// stricterInvalidSql is SQL which is true for a text value that a cast to the type accepts, and that the Converter's
+// reader of the JSONL does not (it reads the text of a number as strictly as a number, and a boolean as its words
+// only). A number that was read from the file as a number is read as it is. It is empty for a type with no such value
+func stricterInvalidSql(valueSql, columnType string) string {
+	switch columnType {
+	case "tinyint", "smallint", "integer", "bigint", "utinyint", "usmallint", "uinteger", "ubigint":
+		// a decimal point, an exponent or a leading +
+		return fmt.Sprintf(`regexp_matches(cast(%s as varchar), '^\s*[+-]?[0-9]*[.eE]|^\s*\+')`, valueSql)
+	case "boolean":
+		return fmt.Sprintf("trim(cast(%s as varchar)) in ('0', '1')", valueSql)
+	}
+	return ""
 }
 
 // castCheckedTypes are the column types whose values are checked for a value the type cannot hold: a value cannot
@@ -273,22 +293,6 @@ var castCheckedTypes = map[string]struct{}{
 	"utinyint": {}, "usmallint": {}, "uinteger": {}, "ubigint": {},
 	"float": {}, "double": {}, "decimal": {},
 	"date": {}, "timestamp": {}, "time": {}, "interval": {}, "uuid": {},
-}
-
-// hasNullIf returns whether the table or any of its columns has a null_if value
-func hasNullIf(tableSchema *schema.TableSchema) bool {
-	if tableSchema == nil {
-		return false
-	}
-	if tableSchema.NullIf != "" {
-		return true
-	}
-	for _, column := range tableSchema.Columns {
-		if column.NullIf != "" {
-			return true
-		}
-	}
-	return false
 }
 
 // readTempDataColumnTypes returns the DuckDB type of each column of the temp_data table, by column name
@@ -329,12 +333,19 @@ func isNullIfComparable(columnTypes map[string]string, column string) bool {
 
 // nullIfSql returns the SQL of a value which is null where the value is the null_if value, and is the value as it is
 // otherwise. The comparison is on the text of the value, so it holds for a column the file's reader gave a type to
-func nullIfSql(valueSql, nullIf string) string {
-	return fmt.Sprintf("case when cast(%s as varchar) = '%s' then null else %s end", valueSql, escapeSqlString(nullIf), valueSql)
+//
+// A value of a JSON column is compared as its text, without the quotes of a JSON string: a JSONL field that holds both
+// numbers and text is a JSON column
+func nullIfSql(valueSql, columnType, nullIf string) string {
+	text := fmt.Sprintf("cast(%s as varchar)", valueSql)
+	if strings.EqualFold(columnType, "json") {
+		text = fmt.Sprintf("(%s ->> '$')", valueSql)
+	}
+	return fmt.Sprintf("case when %s = '%s' then null else %s end", text, escapeSqlString(nullIf), valueSql)
 }
 
 // planRawFileConversion works out how the columns of the raw file are selected.
-// columnTypes holds the types of the columns of the file if the schema has a null_if value, else it may be nil
+// columnTypes holds the DuckDB types of the columns of the file; one with no type is taken as text-free and unknown
 //
 // null_if, as the plugin SDK applied it before the CLI took the conversion over:
 //   - the table's null_if value is turned to null in every column of the file, so a transform sees it as null
@@ -365,7 +376,7 @@ func planRawFileConversion(sourceColumns []string, columnTypes map[string]string
 				continue
 			}
 			quoted := fmt.Sprintf(`"%s"`, escapeSqlIdentifier(col))
-			replaced = append(replaced, fmt.Sprintf("%s as %s", nullIfSql(quoted, tableNullIf), quoted))
+			replaced = append(replaced, fmt.Sprintf("%s as %s", nullIfSql(quoted, columnTypes[col], tableNullIf), quoted))
 		}
 	}
 	// build mapped columns clauses first
@@ -398,7 +409,7 @@ func planRawFileConversion(sourceColumns []string, columnTypes map[string]string
 					rawAliases = append(rawAliases, fmt.Sprintf(`%s as "%s"`, valueSql, alias))
 					rawSql = fmt.Sprintf(`"%s"`, alias)
 				}
-				valueSql = nullIfSql(rawSql, column.NullIf)
+				valueSql = nullIfSql(rawSql, columnTypes[sourceColumn], column.NullIf)
 			}
 			plan.selectClauses[column.ColumnName] = fmt.Sprintf(`%s as "%s"`, valueSql, escapeSqlIdentifier(column.ColumnName))
 
@@ -406,7 +417,7 @@ func planRawFileConversion(sourceColumns []string, columnTypes map[string]string
 			columnType := strings.ToLower(strings.TrimSpace(column.Type))
 			_, filledIn := commonFields[column.ColumnName]
 			if _, ok := castCheckedTypes[columnType]; ok && !filledIn {
-				plan.checks = append(plan.checks, rawFileValueCheck{column: column.ColumnName, columnType: columnType, valueSql: valueSql})
+				plan.checks = append(plan.checks, rawFileValueCheck{column: column.ColumnName, columnType: columnType, valueSql: valueSql, fromText: strings.EqualFold(columnTypes[sourceColumn], "varchar")})
 			}
 
 			// the output name is now taken: do not select a source column of that name as well
@@ -452,7 +463,7 @@ func checkRawFileValues(ctx context.Context, conn *sql.Conn, plan *rawFilePlan, 
 		return nil, nil
 	}
 
-	// the rows with a failed check, then for each check its failed rows and the first value that failed
+	// the rows with a failed check, then for each check its failed rows and the least value that failed
 	selects := []string{fmt.Sprintf("count(*) filter (where %s)", plan.invalidRowSql)}
 	for _, check := range plan.checks {
 		selects = append(selects,
@@ -468,6 +479,7 @@ func checkRawFileValues(ctx context.Context, conn *sql.Conn, plan *rawFilePlan, 
 		results[1+2*i] = &failed[i]
 		results[2+2*i] = &examples[i]
 	}
+	//nolint:gosec // the SQL is built from escaped names and values, as the conversion's other queries are
 	query := fmt.Sprintf("select %s from %s;", strings.Join(selects, ", "), plan.from)
 	if err := conn.QueryRowContext(ctx, query).Scan(results...); err != nil {
 		return nil, fmt.Errorf("failed to check the values of %s: %w", displayName(raw), err)

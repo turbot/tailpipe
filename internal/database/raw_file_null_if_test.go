@@ -45,7 +45,10 @@ func readAsTyped(t *testing.T, jsonlPath string, columns map[string]string) erro
 	if err != nil {
 		return err
 	}
-	return rows.Close()
+	defer rows.Close()
+	for rows.Next() {
+	}
+	return rows.Err()
 }
 
 func delimitedForTest(t *testing.T, name, content string, opts ...string) *events.RawFile {
@@ -96,7 +99,7 @@ func Test_RawFileConverter_NullIf_NumberColumn(t *testing.T) {
 	s := &schema.TableSchema{Columns: []*schema.ColumnSchema{
 		{ColumnName: "score", SourceName: "score", Type: "integer", NullIf: "0"},
 	}}
-	rows, _, invalid, dest := convertRawForNullIf(t, delimitedForTest(t, "a.csv", csv), s)
+	rows, _, invalid, _ := convertRawForNullIf(t, delimitedForTest(t, "a.csv", csv), s)
 	if invalid != nil {
 		t.Fatal(invalid)
 	}
@@ -105,7 +108,7 @@ func Test_RawFileConverter_NullIf_NumberColumn(t *testing.T) {
 	}
 	// the table's null_if value on a number column too
 	s = &schema.TableSchema{NullIf: "0", Columns: []*schema.ColumnSchema{{ColumnName: "score", SourceName: "score", Type: "integer"}}}
-	rows, _, _, dest = convertRawForNullIf(t, delimitedForTest(t, "b.csv", csv), s)
+	rows, _, _, dest := convertRawForNullIf(t, delimitedForTest(t, "b.csv", csv), s)
 	if rows[1]["score"] != nil || rows[1]["id"] != float64(2) {
 		t.Errorf("table null_if on numbers: %v", rows)
 	}
@@ -224,5 +227,48 @@ func Test_RawFileConverter_NullIf_Quoting(t *testing.T) {
 	rows, _, invalid, _ := convertRawForNullIf(t, delimitedForTest(t, "a.csv", csv), s)
 	if invalid != nil || rows[0]["mine"] != "it's" || rows[1]["mine"] != "x" {
 		t.Errorf("%v %v", rows, invalid)
+	}
+}
+
+// a JSONL field which holds both numbers and the null_if value is a JSON column: the value is compared as its text
+func Test_RawFileConverter_NullIf_JSONLMixedTypes(t *testing.T) {
+	path := writeTestFile(t, t.TempDir(), "m.jsonl", `{"id": 1, "status": 200, "host": "a"}`+"\n"+`{"id": 2, "status": "-", "host": 5}`+"\n"+`{"id": 3, "status": 404, "host": "-"}`+"\n")
+	raw := &events.RawFile{Path: path, FormatType: "jsonl", ReadOptions: []string{"format='newline_delimited'"}}
+	s := &schema.TableSchema{NullIf: "-", Columns: []*schema.ColumnSchema{
+		{ColumnName: "status", SourceName: "status", Type: "integer"},
+		{ColumnName: "host", SourceName: "host", Type: "varchar"},
+	}}
+	rows, n, invalid, dest := convertRawForNullIf(t, raw, s)
+	if invalid != nil || n != 3 || len(rows) != 3 {
+		t.Fatalf("n=%d rows=%v invalid=%v", n, rows, invalid)
+	}
+	if rows[1]["status"] != nil || rows[2]["host"] != nil {
+		t.Errorf("null_if not applied: %v", rows)
+	}
+	if err := readAsTyped(t, dest, map[string]string{"status": "integer", "host": "varchar"}); err != nil {
+		t.Errorf("the converted file should read as typed: %v", err)
+	}
+}
+
+// a text value the cast to the type accepts but the reader of the converted file does not is an error for its row,
+// not a lost file; a number read as a number is not
+func Test_RawFileConverter_InvalidValueTheReaderRejects(t *testing.T) {
+	csv := "n,flag\n1,true\n1.5,true\n+2,true\n3,1\n4,false\n"
+	s := &schema.TableSchema{Columns: []*schema.ColumnSchema{
+		{ColumnName: "n", SourceName: "n", Type: "integer"},
+		{ColumnName: "flag", SourceName: "flag", Type: "boolean"},
+	}}
+	rows, n, invalid, dest := convertRawForNullIf(t, delimitedForTest(t, "a.csv", csv, "all_varchar=true"), s)
+	if n != 5 || invalid == nil || invalid.RowsAffected != 3 || len(rows) != 2 {
+		t.Fatalf("n=%d rows=%d invalid=%v", n, len(rows), invalid)
+	}
+	if err := readAsTyped(t, dest, map[string]string{"n": "integer", "flag": "boolean"}); err != nil {
+		t.Errorf("the rows written should read as typed: %v", err)
+	}
+
+	// as numbers (the file's reader types the columns), they are read as the number they are
+	_, _, invalid, _ = convertRawForNullIf(t, delimitedForTest(t, "b.csv", "n\n1\n2\n"), &schema.TableSchema{Columns: []*schema.ColumnSchema{{ColumnName: "n", SourceName: "n", Type: "integer"}}})
+	if invalid != nil {
+		t.Errorf("numbers: %v", invalid)
 	}
 }
