@@ -561,9 +561,15 @@ func (c *Collector) handleRawFileChunk(ctx context.Context, ev *events.Chunk) er
 	destFile := filepath.Join(c.sourcePath, table.ExecutionIdToJsonlFileName(ev.ExecutionId, ev.ChunkNumber))
 	// NOTE: a cancelled collection still converts the chunks it has received: the plugin has already saved its
 	// collection state past this file, so a file dropped here would be skipped, its rows lost, by the next collect
-	rowCount, err := c.rawFileConverter.Convert(context.WithoutCancel(ctx), ev.RawFile, c.rawFileSchema, c.partition.TableName, c.partition.ShortName, destFile, time.Now())
+	rowCount, invalidRows, err := c.rawFileConverter.Convert(context.WithoutCancel(ctx), ev.RawFile, c.rawFileSchema, c.partition.TableName, c.partition.ShortName, destFile, time.Now())
 	if err != nil {
 		return err
+	}
+	if invalidRows != nil {
+		// the rows with a value their column cannot hold are left out of the chunk: report them as failed rows, and
+		// go on with the file's other rows
+		// (NOTE: this takes the status lock, so it is done before the lock is held below)
+		c.parquetConvertor.AddFailedRows(invalidRows)
 	}
 	slog.Info("raw file converted", "file", ev.RawFile.OriginalName, "rows", rowCount, "chunk", ev.ChunkNumber)
 
