@@ -272,16 +272,20 @@ func (c rawFileValueCheck) invalidSql() string {
 	return fmt.Sprintf("(%s is not null and (%s))", c.valueSql, invalid)
 }
 
-// stricterInvalidSql is SQL which is true for a text value that a cast to the type accepts, and that the Converter's
-// reader of the JSONL does not (it reads the text of a number as strictly as a number, and a boolean as its words
-// only). A number that was read from the file as a number is read as it is. It is empty for a type with no such value
+// stricterInvalidSql is SQL which is true for a text value that a cast to the type accepts, and that the reader of the
+// converted JSONL does not. That reader takes the text of a number more strictly than a cast does (no decimal point or
+// exponent for an integer, no leading +, no underscore, no leading zero before another digit) and a boolean only as
+// one of its words. A number the file's reader gave a number type is read as it is, so only a text column is checked.
+// It is empty for a type with no such value
 func stricterInvalidSql(valueSql, columnType string) string {
+	text := fmt.Sprintf("cast(%s as varchar)", valueSql)
 	switch columnType {
 	case "tinyint", "smallint", "integer", "bigint", "utinyint", "usmallint", "uinteger", "ubigint":
-		// a decimal point, an exponent or a leading +
-		return fmt.Sprintf(`regexp_matches(cast(%s as varchar), '^\s*[+-]?[0-9]*[.eE]|^\s*\+')`, valueSql)
+		return fmt.Sprintf(`regexp_matches(%s, '^\s*[+-]?[0-9]*[.eE]|^\s*\+|_|^\s*0[0-9]')`, text)
+	case "float", "double":
+		return fmt.Sprintf(`regexp_matches(%s, '^\s*\+|_|^\s*0[0-9]|\s$')`, text)
 	case "boolean":
-		return fmt.Sprintf("trim(cast(%s as varchar)) in ('0', '1')", valueSql)
+		return fmt.Sprintf("lower(%s) not in ('true', 'false', 't', 'f', 'yes', 'no')", text)
 	}
 	return ""
 }
@@ -345,7 +349,7 @@ func nullIfSql(valueSql, columnType, nullIf string) string {
 }
 
 // planRawFileConversion works out how the columns of the raw file are selected.
-// columnTypes holds the DuckDB types of the columns of the file; one with no type is taken as text-free and unknown
+// columnTypes holds the DuckDB type of each column of the file; a column it has no type for is taken as not text, and as one a null_if value can be compared with
 //
 // null_if, as the plugin SDK applied it before the CLI took the conversion over:
 //   - the table's null_if value is turned to null in every column of the file, so a transform sees it as null

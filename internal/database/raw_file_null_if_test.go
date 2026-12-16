@@ -253,16 +253,18 @@ func Test_RawFileConverter_NullIf_JSONLMixedTypes(t *testing.T) {
 // a text value the cast to the type accepts but the reader of the converted file does not is an error for its row,
 // not a lost file; a number read as a number is not
 func Test_RawFileConverter_InvalidValueTheReaderRejects(t *testing.T) {
-	csv := "n,flag\n1,true\n1.5,true\n+2,true\n3,1\n4,false\n"
+	// the first and last rows are valid
+	csv := "n,flag,d\n1,true,1.5\n1.5,true,1\n+2,true,1\n3,1,1\n1_000,true,1\n00012,true,1\n4,y,1\n5,no,+2\n6,t,1_000\n7,t,007\n-8,YES,-0.5\n"
 	s := &schema.TableSchema{Columns: []*schema.ColumnSchema{
 		{ColumnName: "n", SourceName: "n", Type: "integer"},
 		{ColumnName: "flag", SourceName: "flag", Type: "boolean"},
+		{ColumnName: "d", SourceName: "d", Type: "double"},
 	}}
 	rows, n, invalid, dest := convertRawForNullIf(t, delimitedForTest(t, "a.csv", csv, "all_varchar=true"), s)
-	if n != 5 || invalid == nil || invalid.RowsAffected != 3 || len(rows) != 2 {
+	if n != 11 || invalid == nil || invalid.RowsAffected != 9 || len(rows) != 2 {
 		t.Fatalf("n=%d rows=%d invalid=%v", n, len(rows), invalid)
 	}
-	if err := readAsTyped(t, dest, map[string]string{"n": "integer", "flag": "boolean"}); err != nil {
+	if err := readAsTyped(t, dest, map[string]string{"n": "integer", "flag": "boolean", "d": "double"}); err != nil {
 		t.Errorf("the rows written should read as typed: %v", err)
 	}
 
