@@ -1,3 +1,35 @@
+## [0.12.0] - 2026-12-15
+
+- Tailpipe now requires core plugin v0.3.0 or later, which runs on older Linux such as RHEL 9, Amazon Linux 2023 and Ubuntu 22.04; an older core plugin is updated automatically. (#767)
+  - Update needs: core v0.3.0 stops `tailpipe collect` on unknown fields in source or format blocks (such as `pathz` for `paths`); correct them before updating.
+- `tailpipe collect` now names the right line in your config when a source or connection block has a field its type does not have, so a mistyped field name is easy to find and fix. (#768)
+
+## [0.11.0] - 2026-12-14
+
+### What's new
+
+- CSV and JSONL tables on plugins built with the new SDK need this version of Tailpipe, which reads those files itself. (#760)
+
+### Improvements
+
+- Tailpipe's Linux binaries (amd64 and arm64) now need only glibc 2.28, so Tailpipe starts on RHEL 8 and Rocky Linux 8. (#759)
+
+## [0.10.1] - 2026-12-11
+
+### What's new
+
+- `tailpipe plugin install` now accepts a plugin pinned by OCI digest (`aws@sha256:<digest>`), and `plugin update` leaves it as it is. (#729)
+
+### Bug fixes
+
+- Updated Go dependencies to their latest compatible versions, including pipe-fittings v2.10.0 and the Tailpipe plugin SDK v0.10.0, with the latest bug and security fixes. (#724)
+
+## [0.9.1] - 2026-12-01
+
+- `tailpipe collect` no longer logs an error for a temporary file that is already gone, and when a file really cannot be deleted the log now shows the delete's own error. (#707)
+- Ctrl+C now stops the `source`, `table`, `plugin` and `format` list and show commands at once, instead of waiting for a slow plugin. (#708)
+- Fixed `tailpipe collect` sometimes reporting fewer failed rows and errors than a collection had. (#711)
+
 ## [0.9.0] - 2026-11-24
 
 ### What's new

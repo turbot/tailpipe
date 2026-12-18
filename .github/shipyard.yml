@@ -1,0 +1,62 @@
+# How Shipyard releases Tailpipe (https://github.com/turbot/shipyard-workflows). It is a Go CLI: merging the approved release
+# PR builds it, tags it with its files as the GitHub Release, then writes the Homebrew formula and the changelog page.
+kind: go-cli
+product: Tailpipe
+cadence: weekly
+
+# A cgo build: DuckDB links in the binary. Each OS builds in its own environment (one job each, on a runner of its own, with its own
+# goreleaser file); the release is every file they made. A Linux binary is built in the PyPA manylinux_2_28 image named in its goreleaser
+# file (a Linux environment names no image of its own: the release system runs goreleaser itself inside an image, and that image has
+# none), and a release whose Linux binary needs a newer glibc or GLIBCXX than the floor (RHEL 8's) is stopped before anything is published.
+build:
+  cgo: true
+  environments:
+    - name: linux-amd64
+      runner: ubuntu-24.04
+      goreleaser: .goreleaser.linux-amd64.yml
+    - name: linux-arm64
+      runner: ubuntu-24.04-arm
+      goreleaser: .goreleaser.linux-arm64.yml
+    - name: macos
+      runner: macos-15
+      goreleaser: .goreleaser.darwin.yml
+  glibc: "2.28"
+  glibcxx: "3.4.25"
+
+# The tap, the formula's name and the license are the defaults (turbot/homebrew-tap, tailpipe, the repo's own).
+homebrew:
+  desc: Open source SIEM for instant log insights, powered by DuckDB. Analyze millions of events in seconds, right from your terminal.
+  homepage: https://tailpipe.io/
+  versioned: true
+
+ask:
+  channel: "#tailpipe"
+
+announce:
+  page:
+    repo: turbot/tailpipe.io
+    path: content/changelog/tailpipe-v{version}.md
+    frontMatter:
+      title: "{title}"
+      publishedAt: "{date}"
+      permalink: tailpipe-cli-v{dashed}
+      tags: cli
+
+notShipped:
+  - .claude/
+  - .cursor/
+  - .cursor.bak
+  - .epics/
+  - .github/
+  - tests/
+  - "**/*_test.go"
+  - .golangci.yml
+  - .gitignore
+  - .gitleaksignore
+  - .gitmodules
+  - README.md
+  - scripts/check_os_version.sh
+  - scripts/linux_container_info.sh
+  - scripts/manylinux-go.sh
+  - scripts/prepare_*.sh
+  - scripts/smoke_test.sh

@@ -1,0 +1,142 @@
+name: "12 - Test: Linux Distros (Post-release)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to test (with 'v' prefix, e.g., v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # Version from input
+  VERSION: ${{ github.event.inputs.version }}
+  # Disable update checks during smoke tests
+  TAILPIPE_UPDATE_CHECK: false
+
+jobs:
+  smoke_test_x86_64:
+    name: Smoke test (${{ matrix.name }}, x86_64)
+    runs-on: ubuntu-latest
+    strategy:
+      # one distro failing must not hide how the others do
+      fail-fast: false
+      matrix:
+        include:
+          # image is pinned to the version in the job's name; os_version is checked inside the container
+          - name: Rocky Linux 8
+            container: rocky-8
+            image: quay.io/rockylinux/rockylinux:8
+            os_version: "8"
+            prepare: prepare_rocky_container.sh
+          - name: CentOS Stream 9
+            container: centos-stream9
+            image: quay.io/centos/centos:stream9
+            os_version: "9"
+            prepare: prepare_centos_container.sh
+          - name: Amazon Linux 2023
+            container: amazonlinux-2023
+            image: amazonlinux:2023
+            os_version: "2023"
+            prepare: prepare_amazonlinux_container.sh
+          - name: Ubuntu 22.04
+            container: ubuntu-22-04
+            image: ubuntu:22.04
+            os_version: "22.04"
+            prepare: prepare_ubuntu_container.sh
+          - name: Ubuntu 24.04
+            container: ubuntu-24-04
+            image: ubuntu:24.04
+            os_version: "24.04"
+            prepare: prepare_ubuntu_container.sh
+    env:
+      CONTAINER: ${{ matrix.container }}-test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Download Linux Release Artifact
+        run: |
+          mkdir -p ./artifacts
+          gh release download ${{ env.VERSION }} \
+            --pattern "tailpipe.linux.amd64.tar.gz" \
+            --dir ./artifacts \
+            --repo ${{ github.repository }}
+          # Rename to expected format
+          mv ./artifacts/tailpipe.linux.amd64.tar.gz ./artifacts/linux.tar.gz
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+
+      - name: Pull ${{ matrix.name }} image
+        run: docker pull ${{ matrix.image }}
+
+      - name: Create and Start ${{ matrix.name }} Container
+        run: |
+          docker run -d --name "$CONTAINER" -v ${{ github.workspace }}/artifacts:/artifacts -v ${{ github.workspace }}/scripts:/scripts ${{ matrix.image }} tail -f /dev/null
+
+      - name: Get runner/container info
+        run: |
+          docker exec "$CONTAINER" /scripts/linux_container_info.sh
+
+      - name: Check the container runs ${{ matrix.name }}
+        run: |
+          docker exec "$CONTAINER" /scripts/check_os_version.sh "${{ matrix.os_version }}"
+
+      - name: Install dependencies and setup environment
+        run: |
+          docker exec "$CONTAINER" /scripts/${{ matrix.prepare }}
+
+      - name: Run smoke tests
+        run: |
+          docker exec "$CONTAINER" /scripts/smoke_test.sh
+
+      - name: Stop and Remove Container
+        if: always()
+        run: |
+          docker stop "$CONTAINER"
+          docker rm "$CONTAINER"
+
+  smoke_test_linux_arm64:
+    name: Smoke test (Ubuntu 24, ARM64)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Download Linux ARM64 Release Artifact
+        run: |
+          mkdir -p ./artifacts
+          gh release download ${{ env.VERSION }} \
+            --pattern "tailpipe.linux.arm64.tar.gz" \
+            --dir ./artifacts \
+            --repo ${{ github.repository }}
+          # Rename to expected format
+          mv ./artifacts/tailpipe.linux.arm64.tar.gz ./artifacts/linux.tar.gz
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Linux Artifacts and Install Binary
+        run: |
+          sudo tar -xzf ./artifacts/linux.tar.gz -C /usr/local/bin
+          sudo chmod +x /usr/local/bin/tailpipe
+
+      - name: Install jq
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq
+
+      - name: Get runner/container info
+        run: |
+          uname -a
+          cat /etc/os-release
+
+      - name: Run smoke tests
+        run: |
+          chmod +x ${{ github.workspace }}/scripts/smoke_test.sh
+          ${{ github.workspace }}/scripts/smoke_test.sh
