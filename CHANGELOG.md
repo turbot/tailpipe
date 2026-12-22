@@ -1,3 +1,8 @@
+## [0.13.0] - 2026-12-22
+
+- Custom CSV, JSONL and grok tables now collect all their rows when the core plugin is installed by version beside the latest one; if Tailpipe cannot tell which plugin to use for a format, collection stops with an error naming them. (#775)
+- A table's or column's `null_if` value is now saved as null in every column type, so a `-` in a typed column no longer loses the whole file, and a row whose value its column cannot read is reported alone while the file's other rows are saved. (#776)
+
 ## [0.12.0] - 2026-12-15
 
 - Tailpipe now requires core plugin v0.3.0 or later, which runs on older Linux such as RHEL 9, Amazon Linux 2023 and Ubuntu 22.04; an older core plugin is updated automatically. (#767)
