@@ -55,6 +55,7 @@ notShipped:
   - .gitleaksignore
   - .gitmodules
   - README.md
+  - scripts/check_os_version.sh
   - scripts/linux_container_info.sh
   - scripts/manylinux-go.sh
   - scripts/prepare_*.sh

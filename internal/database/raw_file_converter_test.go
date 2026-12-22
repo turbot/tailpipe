@@ -59,9 +59,12 @@ func convertForTest(t *testing.T, raw *events.RawFile, s *schema.TableSchema) ([
 	}
 	defer c.Close()
 	dest := filepath.Join(t.TempDir(), "out.jsonl")
-	n, err := c.Convert(context.Background(), raw, s, "my_table", "my_partition", dest, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+	n, invalid, err := c.Convert(context.Background(), raw, s, "my_table", "my_partition", dest, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	if err != nil {
 		return nil, 0, err
+	}
+	if invalid != nil {
+		t.Fatalf("unexpected invalid rows: %v", invalid)
 	}
 	return readJsonl(t, dest), n, nil
 }
@@ -219,12 +222,12 @@ func Test_RawFileConverter_ClosedAndReused(t *testing.T) {
 	// one converter converts file after file: the temp table of one never leaks into the next
 	for i := 0; i < 3; i++ {
 		dest := filepath.Join(dir, "out"+string(rune('a'+i))+".jsonl")
-		if n, err := c.Convert(context.Background(), raw, nil, "t", "p", dest, time.Now()); err != nil || n != 1 {
+		if n, _, err := c.Convert(context.Background(), raw, nil, "t", "p", dest, time.Now()); err != nil || n != 1 {
 			t.Fatalf("round %d: n=%d err=%v", i, n, err)
 		}
 	}
 	c.Close()
-	if _, err := c.Convert(context.Background(), raw, nil, "t", "p", filepath.Join(dir, "x.jsonl"), time.Now()); err == nil {
+	if _, _, err := c.Convert(context.Background(), raw, nil, "t", "p", filepath.Join(dir, "x.jsonl"), time.Now()); err == nil {
 		t.Error("a closed converter should return an error")
 	}
 	// closing again, or a nil converter, is fine
