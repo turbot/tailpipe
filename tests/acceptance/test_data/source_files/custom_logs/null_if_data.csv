@@ -3,4 +3,4 @@ id,status,value,description
 2,inactive,0,zero value
 3,active,-1,negative value
 4,active,2,empty value
-5,active,999,special value 
+5,active,999,special value

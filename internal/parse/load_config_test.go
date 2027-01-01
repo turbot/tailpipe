@@ -526,8 +526,8 @@ func TestParseTailpipeConfig(t *testing.T) {
 									Filename: "test_data/static_table_config/resources.tpc",
 									Start: hcl.Pos{
 										Line:   6,
-										Column: 6,
-										Byte:   157,
+										Column: 1,
+										Byte:   152,
 									},
 									End: hcl.Pos{
 										Line:   7,
@@ -542,8 +542,8 @@ func TestParseTailpipeConfig(t *testing.T) {
 							Filename: "test_data/static_table_config/resources.tpc",
 							Start: hcl.Pos{
 								Line:   4,
-								Column: 5,
-								Byte:   109,
+								Column: 1,
+								Byte:   105,
 							},
 							End: hcl.Pos{
 								Line:   4,
@@ -578,7 +578,7 @@ func TestParseTailpipeConfig(t *testing.T) {
 								),
 								Range: hclhelpers.NewRange(hcl.Range{
 									Filename: "test_data/static_table_config/resources.tpc",
-									Start:    hcl.Pos{Line: 15, Column: 6, Byte: 408},
+									Start:    hcl.Pos{Line: 15, Column: 1, Byte: 403},
 									End:      hcl.Pos{Line: 20, Column: 34, Byte: 628},
 								}),
 							},
@@ -587,7 +587,7 @@ func TestParseTailpipeConfig(t *testing.T) {
 						Config: []byte("    plugin = \"aws\"\n"),
 						ConfigRange: hclhelpers.NewRange(hcl.Range{
 							Filename: "test_data/static_table_config/resources.tpc",
-							Start:    hcl.Pos{Line: 13, Column: 5, Byte: 357},
+							Start:    hcl.Pos{Line: 13, Column: 1, Byte: 353},
 							End:      hcl.Pos{Line: 13, Column: 19, Byte: 371},
 						}),
 					},
@@ -650,8 +650,8 @@ func TestParseTailpipeConfig(t *testing.T) {
 									Filename: "test_data/custom_table_config/resources.tpc",
 									Start: hcl.Pos{
 										Line:   4,
-										Column: 9,
-										Byte:   68,
+										Column: 1,
+										Byte:   60,
 									},
 									End: hcl.Pos{
 										Line:   5,
@@ -820,7 +820,7 @@ func TestParseTailpipeConfig(t *testing.T) {
 								HclResourceImpl: modconfig.HclResourceImpl{UnqualifiedName: "aws.primary"},
 							},
 							Config: &config.HclBytes{
-								Range: hclhelpers.NewRange(hcl.Range{Filename: "test_data/connections_config/resources.tpc", Start: hcl.Pos{Line: 11, Column: 5, Byte: 228}, End: hcl.Pos{Line: 11, Column: 49, Byte: 272}}),
+								Range: hclhelpers.NewRange(hcl.Range{Filename: "test_data/connections_config/resources.tpc", Start: hcl.Pos{Line: 11, Column: 1, Byte: 224}, End: hcl.Pos{Line: 11, Column: 49, Byte: 272}}),
 							},
 						},
 					},
@@ -834,7 +834,7 @@ func TestParseTailpipeConfig(t *testing.T) {
 							BlockType:       "connection",
 						},
 						Plugin:   "aws",
-						HclRange: hclhelpers.NewRange(hcl.Range{Filename: "test_data/connections_config/resources.tpc", Start: hcl.Pos{Line: 2, Column: 3, Byte: 31}, End: hcl.Pos{Line: 4, Column: 23, Byte: 90}}),
+						HclRange: hclhelpers.NewRange(hcl.Range{Filename: "test_data/connections_config/resources.tpc", Start: hcl.Pos{Line: 2, Column: 1, Byte: 29}, End: hcl.Pos{Line: 4, Column: 23, Byte: 90}}),
 					},
 				},
 				CustomTables: map[string]*config.Table{},

@@ -19,6 +19,8 @@ const uiErrorsToDisplay = 15
 type status struct {
 	events.Status
 
+	// the rows read from raw CSV and JSONL files which this CLI converts: the plugin does not count these
+	rawFileRows           int64
 	rowsConverted         int64
 	rowConversionFailures int64
 	conversionErrors      []string
@@ -43,6 +45,21 @@ func (s *status) Init(partitionName string, fromTime *row_source.ResolvedFromTim
 // UpdateWithPluginStatus updates the status with the values from the plugin status event
 func (s *status) UpdateWithPluginStatus(event *events.Status) {
 	s.Status = *event
+}
+
+// AddRawFileRows adds the rows of a raw file which the CLI converted to the rows received and enriched
+func (s *status) AddRawFileRows(rows int64) {
+	s.rawFileRows += rows
+}
+
+// rowsReceived returns the rows received from the plugin, and read from raw files
+func (s *status) rowsReceived() int64 {
+	return s.RowsReceived + s.rawFileRows
+}
+
+// rowsEnriched returns the rows enriched by the plugin, and read from raw files (the CLI adds their tp_ columns)
+func (s *status) rowsEnriched() int64 {
+	return s.RowsEnriched + s.rawFileRows
 }
 
 // UpdateConversionStatus updates the status with rows converted, rows the conversion failed on, and any errors
@@ -160,7 +177,7 @@ func (s *status) displayRowSection() string {
 	rowMaxKeyLen := 9
 
 	// establish maximum value lengths for display alignment
-	rowCountLen := len(humanize.Comma(s.RowsReceived))
+	rowCountLen := len(humanize.Comma(s.rowsReceived()))
 
 	// obtain error count
 	var rowErrorCount int64
@@ -172,14 +189,14 @@ func (s *status) displayRowSection() string {
 	// determine if we show a filtered count (we should be in compaction)
 	var filteredRowCount int64
 	if s.compactionStatus != nil {
-		filteredRowCount = s.RowsEnriched - (s.rowsConverted + rowErrorCount)
+		filteredRowCount = s.rowsEnriched() - (s.rowsConverted + rowErrorCount)
 	}
 
 	// build row section
 	var out strings.Builder
 	out.WriteString("Rows:\n")
-	out.WriteString(writeCountLine("Received:", rowMaxKeyLen, s.RowsReceived, rowCountLen, nil))
-	out.WriteString(writeCountLine("Enriched:", rowMaxKeyLen, s.RowsEnriched, rowCountLen, nil))
+	out.WriteString(writeCountLine("Received:", rowMaxKeyLen, s.rowsReceived(), rowCountLen, nil))
+	out.WriteString(writeCountLine("Enriched:", rowMaxKeyLen, s.rowsEnriched(), rowCountLen, nil))
 	out.WriteString(writeCountLine("Saved:", rowMaxKeyLen, s.rowsConverted, rowCountLen, nil))
 	if rowErrorCount > 0 {
 		out.WriteString(writeCountLine("Errors:", rowMaxKeyLen, rowErrorCount, rowCountLen, nil))

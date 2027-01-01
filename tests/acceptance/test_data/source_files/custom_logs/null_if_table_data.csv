@@ -1,0 +1,5 @@
+id,host,status
+1,a.example,200
+2,-,-
+3,c.example,abc
+4,d.example,404

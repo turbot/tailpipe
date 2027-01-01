@@ -92,14 +92,8 @@ func (c *TailpipeConfig) InitPartitions(versionMap *versionfile.PluginVersionFil
 // we cannot check that here as this function may be called before the config is fully populated
 func GetPluginForTable(tableName string, versionMap map[string]*versionfile.InstalledVersion) string {
 	// Check metadata tables for each plugin to determine a match
-	for pluginName, version := range versionMap {
-		if tables, ok := version.Metadata["tables"]; ok {
-			for _, table := range tables {
-				if table == tableName {
-					return pluginName
-				}
-			}
-		}
+	if candidates := pluginsWithMetadata(versionMap, "tables", func(t string) bool { return t == tableName }); len(candidates) > 0 {
+		return preferredPlugin(candidates)
 	}
 	// Fallback to first segment of name if no plugin found and not a custom table
 	parts := strings.Split(tableName, "_")
@@ -161,51 +155,32 @@ func GetPluginForFormatByName(formatName string) (string, bool) {
 }
 
 // GetPluginForFormatPreset returns the plugin name that provides the given format preset.
-// Format name should be in the format "type.name"
+// Format name should be in the format "type.name". If more than one installed plugin provides it, the same one
+// is returned every time (see preferredPlugin); use ResolvePluginForFormat to be told of the ambiguity.
 func GetPluginForFormatPreset(fullName string, versionMap map[string]*versionfile.InstalledVersion) (string, bool) {
-	// remove the prefix as the presets registered int he version file do not have them
-	fullName = strings.TrimPrefix(fullName, "format.")
-	// Check format_presets in metadata
-	for pluginName, version := range versionMap {
-		if presets, ok := version.Metadata["format_presets"]; ok {
-			for _, preset := range presets {
-				if preset == fullName {
-					return pluginName, true
-				}
-			}
-		}
+	candidates := formatPresetPlugins(fullName, versionMap)
+	if len(candidates) == 0 {
+		return "", false
 	}
-
-	return "", false
+	return preferredPlugin(candidates), true
 }
 
 // GetPluginForFormatType returns the plugin name that provides the given format type.
+// If more than one installed plugin provides it, the same one is returned every time (see preferredPlugin);
+// use ResolvePluginForFormat to be told of the ambiguity.
 func GetPluginForFormatType(typeName string, versionMap map[string]*versionfile.InstalledVersion) (string, bool) {
-	// Check format_types in metadata
-	for pluginName, version := range versionMap {
-		if types, ok := version.Metadata["format_types"]; ok {
-			for _, t := range types {
-				if t == typeName {
-					return pluginName, true
-				}
-			}
-		}
+	candidates := formatTypePlugins(typeName, versionMap)
+	if len(candidates) == 0 {
+		return "", false
 	}
-
-	return "", false
+	return preferredPlugin(candidates), true
 }
 
 // GetPluginForSourceType returns the plugin name that provides the given source.
 func GetPluginForSourceType(sourceType string, versionMap map[string]*versionfile.InstalledVersion) string {
 	// Check sources in metadata
-	for pluginName, version := range versionMap {
-		if sources, ok := version.Metadata["sources"]; ok {
-			for _, source := range sources {
-				if source == sourceType {
-					return pluginName
-				}
-			}
-		}
+	if candidates := pluginsWithMetadata(versionMap, "sources", func(s string) bool { return s == sourceType }); len(candidates) > 0 {
+		return preferredPlugin(candidates)
 	}
 
 	// to support older plugin versions which have not registered their resources, fallback to the first segment of the name

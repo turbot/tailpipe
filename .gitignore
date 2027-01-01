@@ -33,3 +33,5 @@ go.work
 
 # Sysroot directory is created by make build-sysroot
 /sysroot
+# Written by the config parse tests
+/internal/parse/test_data/*/plugins/

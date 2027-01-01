@@ -1,6 +1,8 @@
 #!/bin/sh
-# This is a script to install dependencies/packages, create user, and assign necessary permissions in the ubuntu 24 container.
+# This is a script to install dependencies/packages, create user, and assign necessary permissions in an Ubuntu container (22.04 and 24.04).
 # Used in release smoke tests.
+
+set -e
 
 # update apt and install required packages
 apt-get update

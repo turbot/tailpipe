@@ -1,0 +1,67 @@
+# The macOS release build, one environment of build.environments in .github/shipyard.yml. It runs on a macOS runner with Xcode's
+# own clang: no image, no cross compiler. The runner is an Apple silicon machine, so the amd64 binary is built with clang's
+# `-arch x86_64`. -mmacosx-version-min is the oldest macOS Go 1.26 itself runs on.
+version: 2
+
+project_name: tailpipe
+
+builds:
+  - id: tailpipe-darwin-arm64
+    binary: tailpipe
+    goos:
+      - darwin
+    goarch:
+      - arm64
+
+    env:
+      - CGO_ENABLED=1
+      - CC=clang
+      - CXX=clang++
+      - CGO_CFLAGS=-mmacosx-version-min=12.0
+      - CGO_CXXFLAGS=-mmacosx-version-min=12.0
+      - CGO_LDFLAGS=-mmacosx-version-min=12.0
+      - GOFLAGS=
+      - GOTOOLCHAIN=local
+
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.date={{.Date}} -X main.commit={{.Commit}} -X main.builtBy=goreleaser
+
+  - id: tailpipe-darwin-amd64
+    binary: tailpipe
+    goos:
+      - darwin
+    goarch:
+      - amd64
+
+    env:
+      - CGO_ENABLED=1
+      - CC=clang -arch x86_64
+      - CXX=clang++ -arch x86_64
+      - CGO_CFLAGS=-mmacosx-version-min=12.0
+      - CGO_CXXFLAGS=-mmacosx-version-min=12.0
+      - CGO_LDFLAGS=-mmacosx-version-min=12.0
+      - GOFLAGS=
+      - GOTOOLCHAIN=local
+
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.date={{.Date}} -X main.commit={{.Commit}} -X main.builtBy=goreleaser
+
+release:
+  prerelease: auto
+
+archives:
+  - id: homebrew
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}.{{ .Os }}.{{ .Arch }}"
+    files:
+      - none*
+
+checksum:
+  name_template: 'checksums.txt'
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  disable: true

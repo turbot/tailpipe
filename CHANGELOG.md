@@ -1,3 +1,24 @@
+## [0.13.0] - 2026-12-22
+
+- Custom CSV, JSONL and grok tables now collect all their rows when the core plugin is installed by version beside the latest one; if Tailpipe cannot tell which plugin to use for a format, collection stops with an error naming them. (#775)
+- A table's or column's `null_if` value is now saved as null in every column type, so a `-` in a typed column no longer loses the whole file, and a row whose value its column cannot read is reported alone while the file's other rows are saved. (#776)
+
+## [0.12.0] - 2026-12-15
+
+- Tailpipe now requires core plugin v0.3.0 or later, which runs on older Linux such as RHEL 9, Amazon Linux 2023 and Ubuntu 22.04; an older core plugin is updated automatically. (#767)
+  - Update needs: core v0.3.0 stops `tailpipe collect` on unknown fields in source or format blocks (such as `pathz` for `paths`); correct them before updating.
+- `tailpipe collect` now names the right line in your config when a source or connection block has a field its type does not have, so a mistyped field name is easy to find and fix. (#768)
+
+## [0.11.0] - 2026-12-14
+
+### What's new
+
+- CSV and JSONL tables on plugins built with the new SDK need this version of Tailpipe, which reads those files itself. (#760)
+
+### Improvements
+
+- Tailpipe's Linux binaries (amd64 and arm64) now need only glibc 2.28, so Tailpipe starts on RHEL 8 and Rocky Linux 8. (#759)
+
 ## [0.10.1] - 2026-12-11
 
 ### What's new

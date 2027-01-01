@@ -1,0 +1,51 @@
+# The Linux arm64 release build, one environment of build.environments in .github/shipyard.yml. The binary is built by
+# scripts/manylinux-go.sh in the PyPA manylinux_2_28 image below, so it needs glibc 2.28 or older and GLIBCXX 3.4.25 or older.
+# To change the image, take the digest of a new one from https://quay.io/repository/pypa/manylinux_2_28_aarch64 and check a build
+# with `make release-dry-run` on an arm64 Linux machine with Docker.
+version: 2
+
+project_name: tailpipe
+
+builds:
+  - id: tailpipe-linux-arm64
+    binary: tailpipe
+    tool: scripts/manylinux-go.sh
+    goos:
+      - linux
+    goarch:
+      - arm64
+
+    env:
+      - MANYLINUX_IMAGE=quay.io/pypa/manylinux_2_28_aarch64@sha256:dfe4867a17a887bb249f5a293a001e063c4a2a28b063b1a3a6d72f479cada460
+      - CGO_ENABLED=1
+      - CC=gcc
+      - CXX=g++
+      - GOFLAGS=
+      - CGO_LDFLAGS=
+      # The Go version go.mod's toolchain line names, never one the go command picks and downloads.
+      - GOTOOLCHAIN=local
+
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.date={{.Date}} -X main.commit={{.Commit}} -X main.builtBy=goreleaser
+
+    tags: []
+
+release:
+  prerelease: auto
+
+archives:
+  - id: homebrew
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}.{{ .Os }}.{{ .Arch }}"
+    files:
+      - none*
+
+checksum:
+  name_template: 'checksums.txt'
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  disable: true

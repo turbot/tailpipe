@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,8 @@ import (
 	"github.com/turbot/tailpipe-plugin-sdk/events"
 	sdkfilepaths "github.com/turbot/tailpipe-plugin-sdk/filepaths"
 	"github.com/turbot/tailpipe-plugin-sdk/row_source"
+	"github.com/turbot/tailpipe-plugin-sdk/schema"
+	"github.com/turbot/tailpipe-plugin-sdk/table"
 	"github.com/turbot/tailpipe/internal/config"
 	"github.com/turbot/tailpipe/internal/database"
 	localfilepaths "github.com/turbot/tailpipe/internal/filepaths"
@@ -54,6 +57,14 @@ type Collector struct {
 
 	// database connection
 	db *database.DuckDb
+
+	// the schema the plugin returned from Collect
+	pluginSchema *schema.TableSchema
+	// the schema used to convert the raw CSV or JSONL files the plugin hands over - set when the first one arrives.
+	// nil while no raw file has arrived
+	rawFileSchema *schema.TableSchema
+	// converts raw files to JSONL - created when the first raw file arrives
+	rawFileConverter *database.RawFileConverter
 
 	// bubble tea app
 	app    *tea.Program
@@ -133,6 +144,8 @@ func (c *Collector) Close() {
 	// delete the collection temp dir
 	_ = os.RemoveAll(c.collectionTempDir)
 
+	c.rawFileConverter.Close()
+
 	// close the tea app
 	if c.app != nil {
 		c.app.Quit()
@@ -171,6 +184,10 @@ func (c *Collector) Collect(ctx context.Context, fromTime, toTime time.Time, ove
 			return err
 		}
 	}
+
+	// remember the schema as the plugin returned it: it keeps each column's source name and transform, which we apply
+	// when we convert a raw CSV or JSONL file (see prepareForRawFiles)
+	c.pluginSchema = collectResponse.Schema
 
 	// validate the schema returned by the plugin
 	if err = collectResponse.Schema.Validate(); err != nil {
@@ -379,7 +396,7 @@ func (c *Collector) StatusString() string {
 	// print out the execution status
 	if c.execution.state == ExecutionState_ERROR {
 		// if no rows were converted, just show the error
-		if c.status.RowsReceived == 0 {
+		if c.status.rowsReceived() == 0 {
 			str.Reset()
 		}
 		str.WriteString(fmt.Sprintf("Execution failed: %s\n", c.execution.error))
@@ -467,6 +484,19 @@ func (c *Collector) handlePluginEvent(ctx context.Context, e events.Event) {
 			slog.Debug("Chunk event", "execution", ev.ExecutionId, "chunk", ev.ChunkNumber)
 		}
 
+		// a raw CSV or JSONL file: convert it to the JSONL chunk the converter reads
+		if ev.RawFile != nil {
+			err := c.prepareForRawFiles()
+			if err == nil {
+				err = c.handleRawFileChunk(ctx, ev)
+			}
+			if err != nil {
+				slog.Error("failed to convert raw file", "error", err)
+				c.execution.done(err)
+				return
+			}
+		}
+
 		err := c.parquetConvertor.AddChunk(executionId, chunkNumber)
 		if err != nil {
 			slog.Error("failed to add chunk to parquet writer", "error", err)
@@ -498,6 +528,57 @@ func (c *Collector) handlePluginEvent(ctx context.Context, e events.Event) {
 			}
 		}()
 	}
+}
+
+// prepareForRawFiles is called for each raw file chunk. For the first one, it takes the table's schema as the one for
+// converting raw files, and has the parquet convertor read the converted JSONL with source names and transforms
+// cleared, as they are applied by the conversion. (A table from a plugin whose files are not raw is never touched.)
+func (c *Collector) prepareForRawFiles() error {
+	if c.rawFileSchema != nil {
+		return nil
+	}
+	if err := c.parquetConvertor.UseSchemaWithSourceFieldsCleared(); err != nil {
+		return err
+	}
+	c.rawFileSchema = c.pluginSchema
+	return nil
+}
+
+// handleRawFileChunk converts the raw file in a chunk event to the JSONL file for that chunk, in the JSONL path,
+// ready for the parquet convertor. The raw file is never changed or removed: it may be the user's own file.
+func (c *Collector) handleRawFileChunk(ctx context.Context, ev *events.Chunk) error {
+	if c.rawFileSchema == nil {
+		return fmt.Errorf("raw file for table '%s' arrived before the table was set up for raw files", c.partition.TableName)
+	}
+	if c.rawFileConverter == nil {
+		converter, err := database.NewRawFileConverter(c.collectionTempDir)
+		if err != nil {
+			return err
+		}
+		c.rawFileConverter = converter
+	}
+
+	destFile := filepath.Join(c.sourcePath, table.ExecutionIdToJsonlFileName(ev.ExecutionId, ev.ChunkNumber))
+	// NOTE: a cancelled collection still converts the chunks it has received: the plugin has already saved its
+	// collection state past this file, so a file dropped here would be skipped, its rows lost, by the next collect
+	rowCount, invalidRows, err := c.rawFileConverter.Convert(context.WithoutCancel(ctx), ev.RawFile, c.rawFileSchema, c.partition.TableName, c.partition.ShortName, destFile, time.Now())
+	if err != nil {
+		return err
+	}
+	if invalidRows != nil {
+		// the rows with a value their column cannot hold are left out of the chunk: report them as failed rows, and
+		// go on with the file's other rows
+		// (NOTE: this takes the status lock, so it is done before the lock is held below)
+		c.parquetConvertor.AddFailedRows(invalidRows)
+	}
+	slog.Info("raw file converted", "file", ev.RawFile.OriginalName, "rows", rowCount, "chunk", ev.ChunkNumber)
+
+	// the plugin does not count the rows of a raw file: count them here
+	c.statusLock.Lock()
+	defer c.statusLock.Unlock()
+	c.status.AddRawFileRows(rowCount)
+	c.updateApp(CollectionStatusUpdateMsg{status: c.status})
+	return nil
 }
 
 func (c *Collector) doCancel() {

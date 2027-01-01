@@ -15,6 +15,9 @@ jq --version
 # Test basic query functionality (should work without data)
 /usr/local/bin/tailpipe query "SELECT 1 as smoke_test" # verify basic query works
 
+# The first command above installs the latest core plugin fresh: check it is there
+/usr/local/bin/tailpipe plugin list | grep -q core || { echo "core plugin was not installed"; exit 1; }
+
 # Test connect functionality
 DB_FILE=$(/usr/local/bin/tailpipe connect --output json | jq -r '.init_script_path')
 

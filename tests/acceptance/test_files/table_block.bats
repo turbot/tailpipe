@@ -75,8 +75,6 @@ EOF
 }
 
 @test "verify null_if in column blocks" {
-  # TODO - enable this test when null_if bug is fixed - https://github.com/turbot/tailpipe/issues/393
-  skip "Enable this test when null_if bug is fixed"
   cat << EOF > $TAILPIPE_INSTALL_DIR/config/format_delimited_null.tpc
 format "delimited" "null_if_test" {
   delimiter = ","
@@ -138,7 +136,7 @@ EOF
 
   assert_equal "$output" "id,status,value,description
 1,active,42,normal value
-2,<null>,<null>,zero value
+2,,,zero value
 3,active,-1,negative value
 4,active,2,empty value
 5,active,999,special value"
@@ -146,6 +144,70 @@ EOF
   # Cleanup
   rm -rf $TAILPIPE_INSTALL_DIR/config/format_delimited_null.tpc
   rm -rf $TAILPIPE_INSTALL_DIR/config/table_null_if.tpc
+}
+
+@test "verify null_if in a table block is null in typed and text columns" {
+  cat << EOF > $TAILPIPE_INSTALL_DIR/config/format_delimited_table_null.tpc
+format "delimited" "table_null_test" {
+  delimiter = ","
+}
+EOF
+
+  cat << EOF > $TAILPIPE_INSTALL_DIR/config/table_table_null.tpc
+table "table_null_test" {
+  format = format.delimited.table_null_test
+  null_if = "-"
+
+  column "tp_timestamp" {
+    type = "timestamp"
+    transform = "now()"
+  }
+
+  column "tp_date" {
+    type = "date"
+    transform = "current_date"
+  }
+
+  column "id" {
+    type = "integer"
+  }
+
+  column "host" {
+    type = "varchar"
+  }
+
+  column "status" {
+    type = "integer"
+  }
+}
+
+partition "table_null_test" "local" {
+  source "file" {
+    format = format.delimited.table_null_test
+    paths = ["$SOURCE_FILES_DIR/custom_logs/"]
+    file_layout = "null_if_table_data.csv"
+  }
+}
+EOF
+
+  # row 3 has a status that is not the null_if value and is not an integer: it is an error, and the other rows are saved
+  run tailpipe collect table_null_test --progress=false --from=2024-05-01
+  echo $output
+  assert_output --partial "Saved:    3"
+  assert_output --partial "Errors:   1"
+  assert_output --partial "status as integer (for example 'abc')"
+
+  run tailpipe query "select id, host, status from table_null_test order by id" --output csv
+  echo $output
+
+  assert_equal "$output" "id,host,status
+1,a.example,200
+2,,
+4,d.example,404"
+
+  # Cleanup
+  rm -rf $TAILPIPE_INSTALL_DIR/config/format_delimited_table_null.tpc
+  rm -rf $TAILPIPE_INSTALL_DIR/config/table_table_null.tpc
 }
 
 function teardown() {

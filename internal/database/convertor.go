@@ -77,6 +77,9 @@ type Converter struct {
 	// the DuckDB database connection - this must have a ducklake attachment
 	db *DuckDb
 
+	// set when the schema is first used to read a chunk (under scheduleLock): it can no longer be changed
+	schemaInUse bool
+
 	// set by Close (under scheduleLock): no further chunks are accepted
 	closed    bool
 	closeOnce sync.Once
@@ -213,12 +216,28 @@ func (w *Converter) getChunksToProcess() []int32 {
 	return chunksToProcess
 }
 
+// UseSchemaWithSourceFieldsCleared sets the converter to read chunks which already have their source columns mapped
+// and transformed, as the chunks of a raw CSV or JSONL file the CLI converted have: the schema's source names are set to
+// the column names and its transforms cleared. It must be called before the first chunk is added.
+func (w *Converter) UseSchemaWithSourceFieldsCleared() error {
+	w.scheduleLock.Lock()
+	defer w.scheduleLock.Unlock()
+	if w.schemaInUse {
+		return fmt.Errorf("cannot convert a raw file: rows of table '%s' have already been read from files the plugin converted", w.Partition.TableName)
+	}
+	w.tableSchema = w.tableSchema.WithSourceFieldsCleared()
+	return nil
+}
+
 // onFirstChunk is called when the first chunk is added to the converter
 // it is responsible for building the conversion schema if it does not already exist
 // (we must wait for the first chunk as we may need to infer the schema from the chunk data)
 // once the conversion schema is built, we can create the DuckDB table for this partition and build the
 // read query format string that we will use to read the JSON data from the file
 func (w *Converter) onFirstChunk(executionId string, chunk int32) error {
+	w.scheduleLock.Lock()
+	w.schemaInUse = true
+	w.scheduleLock.Unlock()
 	w.schemaWg.Add(1)
 	defer w.schemaWg.Done()
 	if err := w.buildConversionSchema(executionId, chunk); err != nil {
@@ -268,6 +287,12 @@ func (w *Converter) addJobErrors(errorList ...error) {
 	// is not a conversion error must not reset the count of rows already reported as failed
 	// (no need to use atomic for errorList as we are already locked)
 	w.statusFunc(atomic.LoadInt64(&w.rowCount), atomic.LoadInt64(&w.failedRowCount), errorList...)
+}
+
+// AddFailedRows reports rows which were not converted, because they were left out of a chunk before it was added
+// (see RawFileConverter.Convert). They are counted as failed rows, and the error is shown with the conversion's own
+func (w *Converter) AddFailedRows(err *ConversionError) {
+	w.addJobErrors(err)
 }
 
 // updateRowCount atomically increments the row count and calls the statusFunc

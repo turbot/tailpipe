@@ -123,6 +123,8 @@ func (p *PluginManager) Collect(ctx context.Context, partition *config.Partition
 		ToTime:              timestamppb.New(toTime),
 		TempDirMaxMb:        viper.GetInt64(pconstants.ArgTempDirMaxMb),
 		Recollect:           &recollect,
+		// tell the plugin we convert CSV and JSONL files: it hands them over raw. A plugin on an older SDK ignores this
+		CliConvertsRawFiles: true,
 	}
 
 	if partition.Source.Connection != nil {
@@ -336,9 +338,11 @@ func (p *PluginManager) UpdateCollectionState(ctx context.Context, partition *co
 // formatToProto takes a config.Format, describes the format and returns the proto.FormatData for the plugin
 func (p *PluginManager) formatToProto(ctx context.Context, format *config.Format, tablePlugin *pplugin.Plugin) (*proto.FormatData, error) {
 	//  check if the format is provided by the table plugin or whether we need to start format plugin
-	formatPluginName, ok := config.GetPluginForFormat(format)
-	if !ok {
-		return nil, fmt.Errorf("error determining plugin for format %s", format.FullName)
+	// NOTE: more than one installed plugin can provide a format (core@latest beside core@0.3.0): the table plugin
+	// serves its own, else this returns an error rather than picking one at random
+	formatPluginName, err := config.ResolvePluginForFormat(format, tablePlugin.Plugin)
+	if err != nil {
+		return nil, err
 	}
 	// if the format is provided by the table plugin, we can just convert it to proto
 	if formatPluginName == tablePlugin.Plugin {
@@ -367,6 +371,7 @@ func (p *PluginManager) formatToProto(ctx context.Context, format *config.Format
 	}
 
 	var desc *types.FormatDescription
+	var ok bool
 	if format.PresetName != "" {
 		// if format is a preset
 		desc, ok = describeResponse.FormatPresets[format.PresetName]

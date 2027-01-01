@@ -211,40 +211,28 @@ func decodeConnection(block *hcl.Block, parseCtx *ConfigParseContext, resource m
 		}})
 		return res
 	}
-	hclBytes := &config.HclBytes{}
+	var ranges []hcl.Range
 	for _, attr := range syntaxBody.Attributes {
-		hclBytes.Merge(config.HclBytesForRange(parseCtx.FileData[block.DefRange.Filename], attr.Range()))
+		ranges = append(ranges, attr.Range())
 	}
+	hclBytes := config.HclBytesForLineRanges(parseCtx.FileData[block.DefRange.Filename], ranges)
 	target.Hcl = hclBytes.Hcl
 	target.HclRange = hclBytes.Range
 	return res
 }
 
 func handleUnknownHcl(block *hcl.Block, parseCtx *ConfigParseContext, unknownAttrs []*hcl.Attribute, unknownBlocks []*hcl.Block) (*config.HclBytes, hcl.Diagnostics) {
-	var diags hcl.Diagnostics
-	unknown := &config.HclBytes{}
-
+	var ranges []hcl.Range
 	for _, attr := range unknownAttrs {
-		//	get the hcl bytes for the file
-		hclBytes := parseCtx.FileData[block.DefRange.Filename]
-		// extract the unknown hcl - taking full lines
-		// (we do this in case the attribute value was a grok() function call, meaning it has been escaped,
-		// so the attribute byte range will not match the raw hcl filedata)
-		u := config.HclBytesForLines(hclBytes, attr.Range)
-		// if we succeeded in extracting the unknown hcl, add it to the list
-		unknown.Merge(u)
+		ranges = append(ranges, attr.Range)
 	}
 	for _, block := range unknownBlocks {
-		//	get the hcl bytes for the blocks - taking full lines
-		// (we do this in case the attribute value was a grok() function call, meaning it has been escaped,
-		// so the attribute byte range will not match the raw hcl filedata)
-		hclBytes := parseCtx.FileData[block.DefRange.Filename]
-		// extract the unknown hcl
-		u := config.HclBytesForLines(hclBytes, hclhelpers.BlockRangeWithLabels(block))
-		// if we succeded in extracting the unknown hcl, add it to the list
-		unknown.Merge(u)
+		ranges = append(ranges, hclhelpers.BlockRangeWithLabels(block))
 	}
-	return unknown, diags
+	// extract the unknown hcl - taking full lines, each at the line it has in the file, so the plugin reports a
+	// problem with it (such as a field it does not have) at the right place in the config
+	unknown := config.HclBytesForLineRanges(parseCtx.FileData[block.DefRange.Filename], ranges)
+	return unknown, nil
 }
 
 func decodeSource(block *hclsyntax.Block, parseCtx *ConfigParseContext) (*config.Source, *parse.DecodeResult) {

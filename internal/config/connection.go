@@ -36,11 +36,18 @@ func (c *TailpipeConnection) GetSubType() string {
 }
 
 func (c *TailpipeConnection) ToProto() *proto.ConfigData {
+	// the plugin parses the hcl as if it started at this range, so it reports a problem with a field
+	// (such as one the connection does not have) at the right place in the config.
+	// A connection with no attributes has no hcl, so nothing for the plugin to report: use the block
+	rng := c.DeclRange
+	if len(c.Hcl) > 0 {
+		rng = c.HclRange.HclRange()
+	}
 	return &proto.ConfigData{
 		// Target is of form `connection.<type>`
 		Target: "connection." + c.Plugin,
 		Hcl:    c.Hcl,
-		Range:  proto.RangeToProto(c.DeclRange),
+		Range:  proto.RangeToProto(rng),
 	}
 }
 
